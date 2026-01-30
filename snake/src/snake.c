@@ -128,8 +128,16 @@ int main(int argc, char** argv) {
         "   __________/ /    \n"
         "-=:___________/\n");
 
-    // initialize_window(width, height);
+    initialize_window(width, height);
     // TODO: implement the game loop here (part 1A)!
+    while(g_game_over != 1){
+        // wait (for some specified amount of time) for user input
+        usleep(100000);
+        //update the game state based on user input
+        update(cells, width, height, NULL, INPUT_NONE, 0);
+        //render the new game state to the screen
+        render_game(cells, width, height);
+    }
     // TODO: uncomment the line of code below (part 1A)
     end_game(cells, width, height, &snake);
 }
