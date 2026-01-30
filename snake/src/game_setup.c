@@ -92,8 +92,13 @@ enum board_init_status initialize_game(int** cells_p, size_t* width_p,
                                        size_t* height_p, snake_t* snake_p,
                                        char* board_rep) {
     // TODO: implement!
+    enum board_init_status board_initialization = initialize_default_board(cells_p, width_p, height_p);
 
-    return INIT_SUCCESS;
+    snake_row = 2;
+    snake_column = 2;
+    snake_direction = INPUT_RIGHT;
+
+    return board_initialization;
 }
 
 /** Takes in a string `compressed` and initializes values pointed to by

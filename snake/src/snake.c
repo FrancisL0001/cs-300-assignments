@@ -43,6 +43,7 @@ void end_game(int* cells, size_t width, size_t height, snake_t* snake_p) {
 
     // Free any memory we've taken
     teardown(cells, snake_p);
+    free(cells);
 
     // ****************** UNCOMMENT THIS CODE IN PART 3B ***********************
     /*
@@ -130,5 +131,5 @@ int main(int argc, char** argv) {
     // initialize_window(width, height);
     // TODO: implement the game loop here (part 1A)!
     // TODO: uncomment the line of code below (part 1A)
-    // end_game(cells, width, height, &snake);
+    end_game(cells, width, height, &snake);
 }

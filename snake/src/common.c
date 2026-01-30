@@ -8,6 +8,13 @@
 int g_game_over;
 int g_score;
 
+
+
+// Definition of global variable for the snake
+int snake_row;
+int snake_column;
+enum input_key snake_direction;
+
 /** Sets the seed for random number generation.
  * Arguments:
  *  - `seed`: the seed.
