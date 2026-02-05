@@ -51,7 +51,7 @@ void update(int* cells, size_t width, size_t height, snake_t* snake_p,
         snake_row += 1;
     }
 
-    if (snake_column >= width || snake_row >= height){
+    if (cells[20 * snake_row + snake_column] == FLAG_WALL){
         g_game_over = 1;
     } else {
         // Clear the previous cell in which the snake was
