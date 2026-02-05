@@ -33,6 +33,40 @@ void update(int* cells, size_t width, size_t height, snake_t* snake_p,
     // walls, so it does not handle the case where a snake runs off the board.
 
     // TODO: implement!
+
+    size_t previous_row = snake_row;
+    size_t previous_column = snake_column;
+    
+    if (input != INPUT_NONE){
+        snake_direction = input;
+    } 
+
+    if((snake_direction == INPUT_RIGHT) || (snake_direction == INPUT_NONE)){
+        snake_column += 1;
+    } else if(snake_direction == INPUT_LEFT){
+        snake_column -= 1;
+    } else if(snake_direction == INPUT_UP){
+        snake_row -= 1;
+    } else if(snake_direction == INPUT_DOWN){
+        snake_row += 1;
+    }
+
+    if (snake_column >= width || snake_row >= height){
+        g_game_over = 1;
+    } else {
+        // Clear the previous cell in which the snake was
+        int current_cell = cells[20 * previous_row + previous_column];
+        cells[20 * previous_row + previous_column] = current_cell ^ FLAG_SNAKE;
+
+
+        int cell = cells[20 * snake_row + snake_column];
+        if(cell == FLAG_GRASS){
+            cells[20 * snake_row + snake_column] = FLAG_SNAKE | cell;
+        } else {
+             cells[20 * snake_row + snake_column] = FLAG_SNAKE;
+        }
+    }
+                
 }
 
 /** Sets a random space on the given board to food.
