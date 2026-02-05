@@ -62,8 +62,12 @@ void update(int* cells, size_t width, size_t height, snake_t* snake_p,
         int cell = cells[20 * snake_row + snake_column];
         if(cell == FLAG_GRASS){
             cells[20 * snake_row + snake_column] = FLAG_SNAKE | cell;
-        } else {
-             cells[20 * snake_row + snake_column] = FLAG_SNAKE;
+        } else if((cell&FLAG_FOOD) == FLAG_FOOD) {
+            cells[20 * snake_row + snake_column] = (cell ^ FLAG_FOOD) | FLAG_SNAKE;
+            place_food(cells, width, height);
+            g_score += 1;
+        }else {
+            cells[20 * snake_row + snake_column] = FLAG_SNAKE;
         }
     }
                 
