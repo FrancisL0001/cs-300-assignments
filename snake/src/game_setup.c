@@ -92,6 +92,9 @@ enum board_init_status initialize_game(int** cells_p, size_t* width_p,
                                        size_t* height_p, snake_t* snake_p,
                                        char* board_rep) {
     // TODO: implement!
+    if (board_rep != NULL){
+        return decompress_board_str(cells_p, width_p, height_p, snake_p, board_rep);
+    }
 
     snake_row = 2;
     snake_column = 2;
@@ -117,9 +120,122 @@ enum board_init_status initialize_game(int** cells_p, size_t* width_p,
  * (delineated by the `|` character), and read out a letter (E, S or W) a number
  * of times dictated by the number that follows the letter.
  */
+
 enum board_init_status decompress_board_str(int** cells_p, size_t* width_p,
                                             size_t* height_p, snake_t* snake_p,
                                             char* compressed) {
     // TODO: implement!
-    return INIT_UNIMPLEMENTED;
+
+    size_t i = 0;
+
+    /* ---- Parse dimensions ---- */
+    if (compressed[i] != 'B') {
+        return INIT_ERR_BAD_CHAR;
+    }
+    i++;
+
+    size_t height = 0;
+    while (compressed[i] >= '0' && compressed[i] <= '9') {
+        height = height * 10 + (compressed[i] - '0');
+        i++;
+    }
+
+    if (compressed[i] != 'x') {
+        return INIT_ERR_BAD_CHAR;
+    }
+    i++;
+
+    size_t width = 0;
+    while (compressed[i] >= '0' && compressed[i] <= '9') {
+        width = width * 10 + (compressed[i] - '0');
+        i++;
+    }
+
+    if (compressed[i] != '|') {
+        return INIT_ERR_BAD_CHAR;
+    }
+    i++;
+
+    *width_p = width;
+    *height_p = height;
+
+
+    *cells_p = malloc(width * height * sizeof(int));
+    if (*cells_p == NULL) {
+        return INIT_ERR_INCORRECT_DIMENSIONS; 
+    }
+
+    size_t row = 0;
+    size_t col = 0;
+    int snake_count = 0;
+
+    // Decode the board string 
+    while (compressed[i] != '\0') {
+
+        if (compressed[i] == '|') {
+            if (col != width) {
+                return INIT_ERR_INCORRECT_DIMENSIONS;
+            }
+            row++;
+            col = 0;
+            i++;
+            continue;
+        }
+
+        char type_char = compressed[i];
+        i++;
+
+        int cell_val;
+        if (type_char == 'W') {
+            cell_val = FLAG_WALL;
+        } else if (type_char == 'E') {
+            cell_val = PLAIN_CELL;
+        } else if (type_char == 'G') {
+            cell_val = FLAG_GRASS;
+        } else if (type_char == 'S') {
+            cell_val = FLAG_SNAKE;
+        } else {
+            return INIT_ERR_BAD_CHAR;
+        }
+
+        size_t count = 0;
+        while (compressed[i] >= '0' && compressed[i] <= '9') {
+            count = count * 10 + (compressed[i] - '0');
+            i++;
+        }
+
+        for (size_t k = 0; k < count; k++) {
+            if (row >= height || col >= width) {
+                return INIT_ERR_INCORRECT_DIMENSIONS;
+            }
+
+            (*cells_p)[row * width + col] = cell_val;
+
+            if (cell_val == FLAG_SNAKE) {
+                snake_count++;
+                snake_row = row;
+                snake_column = col;
+                if (compressed[i+1] != 'W'){
+                    snake_direction = INPUT_RIGHT;
+                } else {
+                    snake_direction = INPUT_UP;
+                }
+            }
+
+            
+
+            col++;
+        }
+    }
+
+    if (row != height - 1 || col != width) {
+        return INIT_ERR_INCORRECT_DIMENSIONS;
+    }
+
+    if (snake_count != 1) {
+        return INIT_ERR_WRONG_SNAKE_NUM;
+    }
+
+    place_food(*cells_p, *width_p, *height_p);
+    return INIT_SUCCESS;
 }
