@@ -51,23 +51,23 @@ void update(int* cells, size_t width, size_t height, snake_t* snake_p,
         snake_row += 1;
     }
 
-    if (cells[20 * snake_row + snake_column] == FLAG_WALL){
+    if (cells[width * snake_row + snake_column] == FLAG_WALL){
         g_game_over = 1;
     } else {
         // Clear the previous cell in which the snake was
-        int current_cell = cells[20 * previous_row + previous_column];
-        cells[20 * previous_row + previous_column] = current_cell ^ FLAG_SNAKE;
+        int current_cell = cells[width * previous_row + previous_column];
+        cells[width * previous_row + previous_column] = current_cell ^ FLAG_SNAKE;
 
 
-        int cell = cells[20 * snake_row + snake_column];
+        int cell = cells[width * snake_row + snake_column];
         if(cell == FLAG_GRASS){
-            cells[20 * snake_row + snake_column] = FLAG_SNAKE | cell;
+            cells[width * snake_row + snake_column] = FLAG_SNAKE | cell;
         } else if((cell&FLAG_FOOD) == FLAG_FOOD) {
-            cells[20 * snake_row + snake_column] = (cell ^ FLAG_FOOD) | FLAG_SNAKE;
+            cells[width * snake_row + snake_column] = (cell ^ FLAG_FOOD) | FLAG_SNAKE;
             place_food(cells, width, height);
             g_score += 1;
         }else {
-            cells[20 * snake_row + snake_column] = FLAG_SNAKE;
+            cells[width * snake_row + snake_column] = FLAG_SNAKE;
         }
     }
                 

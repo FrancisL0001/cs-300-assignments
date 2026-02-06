@@ -211,7 +211,7 @@ enum board_init_status decompress_board_str(int** cells_p, size_t* width_p,
 
             (*cells_p)[row * width + col] = cell_val;
 
-            if (cell_val == FLAG_SNAKE) {
+            if (cell_val == FLAG_SNAKE) { // edge cases with walls in different places around the spawning point to be defined later
                 snake_count++;
                 snake_row = row;
                 snake_column = col;
