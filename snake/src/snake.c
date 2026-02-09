@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
         // wait (for some specified amount of time) for user input
         usleep(100000);
         //update the game state based on user input
-        update(cells, width, height, NULL, get_input(), 0);
+        update(cells, width, height, &snake, get_input(), 0);
         //render the new game state to the screen
         render_game(cells, width, height);
     }

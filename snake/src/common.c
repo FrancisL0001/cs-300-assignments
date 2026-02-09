@@ -11,9 +11,9 @@ int g_score;
 
 
 // Definition of global variable for the snake
-size_t snake_row;
-size_t snake_column;
-enum input_key snake_direction;
+// size_t snake_row;
+// size_t snake_column;
+// enum input_key snake_direction;
 
 /** Sets the seed for random number generation.
  * Arguments:

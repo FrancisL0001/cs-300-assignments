@@ -34,24 +34,24 @@ void update(int* cells, size_t width, size_t height, snake_t* snake_p,
 
     // TODO: implement!
 
-    size_t previous_row = snake_row;
-    size_t previous_column = snake_column;
+    size_t previous_row = snake_p->snake_row;
+    size_t previous_column = snake_p->snake_column;
     
     if (input != INPUT_NONE){
-        snake_direction = input;
+        snake_p->snake_direction = input;
     } 
 
-    if((snake_direction == INPUT_RIGHT) || (snake_direction == INPUT_NONE)){
-        snake_column += 1;
-    } else if(snake_direction == INPUT_LEFT){
-        snake_column -= 1;
-    } else if(snake_direction == INPUT_UP){
-        snake_row -= 1;
-    } else if(snake_direction == INPUT_DOWN){
-        snake_row += 1;
+    if((snake_p->snake_direction == INPUT_RIGHT) || (snake_p->snake_direction == INPUT_NONE)){
+        snake_p->snake_column += 1;
+    } else if(snake_p->snake_direction == INPUT_LEFT){
+        snake_p->snake_column -= 1;
+    } else if(snake_p->snake_direction == INPUT_UP){
+        snake_p->snake_row -= 1;
+    } else if(snake_p->snake_direction == INPUT_DOWN){
+        snake_p->snake_row += 1;
     }
 
-    if (cells[width * snake_row + snake_column] == FLAG_WALL){
+    if (cells[width * snake_p->snake_row + snake_p->snake_column] == FLAG_WALL){
         g_game_over = 1;
     } else {
         // Clear the previous cell in which the snake was
@@ -59,15 +59,15 @@ void update(int* cells, size_t width, size_t height, snake_t* snake_p,
         cells[width * previous_row + previous_column] = current_cell ^ FLAG_SNAKE;
 
 
-        int cell = cells[width * snake_row + snake_column];
+        int cell = cells[width * snake_p->snake_row + snake_p->snake_column];
         if(cell == FLAG_GRASS){
-            cells[width * snake_row + snake_column] = FLAG_SNAKE | cell;
+            cells[width * snake_p->snake_row + snake_p->snake_column] = FLAG_SNAKE | cell;
         } else if((cell&FLAG_FOOD) == FLAG_FOOD) {
-            cells[width * snake_row + snake_column] = (cell ^ FLAG_FOOD) | FLAG_SNAKE;
+            cells[width * snake_p->snake_row + snake_p->snake_column] = (cell ^ FLAG_FOOD) | FLAG_SNAKE;
             place_food(cells, width, height);
             g_score += 1;
         }else {
-            cells[width * snake_row + snake_column] = FLAG_SNAKE;
+            cells[width * snake_p->snake_row + snake_p->snake_column] = FLAG_SNAKE;
         }
     }
                 

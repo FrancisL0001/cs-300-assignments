@@ -2,6 +2,7 @@
 #define COMMON_H
 
 #include <stddef.h>
+#include "linked_list.h"
 
 // Let's see if we can keep this as simple as possible, lest we intimidate
 // students looking through the provided code.
@@ -23,9 +24,9 @@
 enum input_key { INPUT_UP, INPUT_DOWN, INPUT_LEFT, INPUT_RIGHT, INPUT_NONE };
 
 // TODO: declare global variables needed for your snake (as `extern`)! (part 1A)
-extern size_t snake_row;
-extern size_t snake_column;
-extern enum input_key snake_direction;
+// extern size_t snake_row;
+// extern size_t snake_column;
+// extern enum input_key snake_direction;
 
 /** Global variables for game status.
  *
@@ -47,6 +48,10 @@ extern int g_score;      // game score: 1 point for every food eaten
 typedef struct snake {
     // TODO: Define your snake struct! (part 3A)
     // Store any necessary information about your snake here.
+    size_t snake_row;
+    size_t snake_column;
+    enum input_key snake_direction;
+    node_t* snake_head = malloc(sizeof(node_t));
 } snake_t;
 
 void set_seed(unsigned seed);
