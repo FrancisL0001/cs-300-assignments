@@ -25,6 +25,46 @@
  * You will need bitwise operations for this part of the assignment!
  */
 size_t mbslen(const char* bytes) {
-    // TODO: implement!
-    return 0;
+    if (bytes == NULL) return -1;
+
+    const unsigned char* str = (const unsigned char*) bytes;
+    size_t count = 0;
+    size_t i = 0;
+
+    while (str[i] != '\0') {
+        unsigned char c = str[i];
+        size_t len;
+
+        if ((c & 0b10000000) == 0x00) {
+            len = 1;
+        }
+        else if ((c & 0b11100000) == 0b11000000) {
+            len = 2;
+        }
+        else if ((c & 0b11110000) == 0b11100000) {
+            len = 3;
+        }
+        else if ((c & 0b11111000) == 0b11110000) {
+            len = 4;
+        }
+        else {
+            // Invalid leading byte
+            return -1;
+        }
+
+        // Check continuation bytes
+        for (size_t j = 1; j < len; j++) {
+            if (str[i + j] == '\0') return -1; 
+
+            if ((str[i + j] & 0b11000000) != 0b10000000) {
+                return -1; 
+            }
+        }
+
+        i += len;
+        count++;
+    }
+
+    return count;
 }
+

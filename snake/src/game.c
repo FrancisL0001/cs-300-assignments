@@ -171,7 +171,26 @@ void place_food(int* cells, size_t width, size_t height) {
 void read_name(char* write_into) {
     // TODO: implement! (remove the call to strcpy once you begin your
     // implementation)
-    strcpy(write_into, "placeholder");
+    //strcpy(write_into, "placeholder");
+
+    printf("Player Name ->\t");
+    fflush(stdout);
+    size_t len = read(0, write_into, 1000);
+
+    while((len > 0) && (write_into[len - 1] == '\n')){
+        write_into[len - 1] = '\0';
+        if (len > 1){
+            return;
+        }
+        printf("Name Invalid: must be longer than 0 characters.\n");
+
+        printf("Player Name ->\t");
+        fflush(stdout);
+        len = read(0, write_into, 1000);
+        write_into[len] = '\0';
+    }
+
+    return;
 }
 
 /** Cleans up on game over — should free any allocated memory so that the
@@ -184,5 +203,14 @@ void read_name(char* write_into) {
 void teardown(int* cells, snake_t* snake_p) {  
     // TODO: Free the board
 
+    //for (int i = 0; i < 20 * 10; i++) {
+      //  cells[i] = PLAIN_CELL;
+   // }
+
     // TODO: implement! (part 3A)
+
+
+    while(snake_p->snake_head){
+        free(ll_remove_first(&snake_p->snake_head));
+    }
 }

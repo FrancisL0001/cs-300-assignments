@@ -8,7 +8,8 @@
 int g_game_over;
 int g_score;
 
-
+char* g_name;
+int g_name_len;
 
 // Definition of global variable for the snake
 // size_t snake_row;

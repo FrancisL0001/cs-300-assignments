@@ -46,13 +46,13 @@ void end_game(int* cells, size_t width, size_t height, snake_t* snake_p) {
     free(cells);
 
     // ****************** UNCOMMENT THIS CODE IN PART 3B ***********************
-    /*
+
     // Render final GAME OVER PRESS ANY KEY TO EXIT screen
     render_game_over(width, height);
     usleep(1000 * 1000);  // 1000ms
     cbreak(); // Leave halfdelay mode
     getch();
-    */
+
 
     // tell ncurses that we're done
     endwin();
@@ -111,12 +111,19 @@ int main(int argc, char** argv) {
     // TODO: Implement (in Part 2)
     // if ( ? board is not valid ? ) { return EXIT_FAILURE; }
 
+    if(status != INIT_SUCCESS){
+        return EXIT_FAILURE;
+    }
+
     // Read in the player's name & save its name and length in global variables
     // TODO: Implement (in Part 3B)
-    // char name_buffer[1000];
-    // read_name(name_buffer);
     // TODO: save name_buffer 
     // TODO: save mbslen(name_buffer) 
+    char name_buffer[1000];
+    read_name(name_buffer);
+
+    g_name = name_buffer;
+    g_name_len = mbslen(g_name);
 
     // TODO: Remove this message and uncomment the line of code below this message
     //       (part 1A)
@@ -142,8 +149,4 @@ int main(int argc, char** argv) {
     end_game(cells, width, height, &snake);
 
 
-    //segment_data_t* head = (segment_data_t*) (&snake)->snake_head->data;
-    while((&snake)->snake_head){
-        free(ll_remove_first(&(&snake)->snake_head));
-    }
 }

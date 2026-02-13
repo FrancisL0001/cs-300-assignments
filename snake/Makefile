@@ -14,7 +14,7 @@ FLAGS += $(shell ncursesw6-config --cflags)
 endif
 
 FILES = $(wildcard src/*.c) $(wildcard src/*.h)
-OBJS = src/game.o src/game_setup.o src/game_over.o src/render.o src/common.o src/linked_list.o src/mbstrings.o game_over.o
+OBJS = src/game.o src/game_setup.o src/game_over.o src/render.o src/common.o src/linked_list.o src/mbstrings.o 
 BINS = snake autograder
 
 TEST_COUNT = 57
