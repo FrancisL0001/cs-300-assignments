@@ -96,9 +96,15 @@ enum board_init_status initialize_game(int** cells_p, size_t* width_p,
         return decompress_board_str(cells_p, width_p, height_p, snake_p, board_rep);
     }
 
-    snake_p->snake_row = 2;
-    snake_p->snake_column = 2;
-    snake_p->snake_direction = INPUT_RIGHT;
+    segment_data_t* seg = malloc(sizeof(segment_data_t));
+    if (!seg) return INIT_UNIMPLEMENTED;
+
+    seg->row = 2;
+    seg->column = 2;
+    seg->direction = INPUT_RIGHT;
+
+    snake_p->snake_head = NULL;
+    ll_insert_first(&snake_p->snake_head, seg);
 
     enum board_init_status board_initialization = initialize_default_board(cells_p, width_p, height_p);
 
@@ -213,17 +219,27 @@ enum board_init_status decompress_board_str(int** cells_p, size_t* width_p,
 
             if (cell_val == FLAG_SNAKE) { // edge cases with walls in different places around the spawning point to be defined later
                 snake_count++;
-                snake_p->snake_row = row;
-                snake_p->snake_column = col;
-                if (compressed[i+1] != 'W'){
-                    snake_p->snake_direction = INPUT_RIGHT;
-                } else {
-                    snake_p->snake_direction = INPUT_UP;
+                segment_data_t* seg = malloc(sizeof(segment_data_t));
+                if (!seg){
+                    free(seg);
+                    return INIT_UNIMPLEMENTED;
                 }
+
+                seg->row = row;
+                seg->column = col;
+                seg->direction = INPUT_RIGHT; 
+
+                if (compressed[i+1] != 'W'){
+                    seg->direction = INPUT_RIGHT;
+                } else {
+                    seg->direction = INPUT_UP;
+                }
+
+                snake_p->snake_head = NULL;
+                ll_insert_first(&snake_p->snake_head, seg);
             }
 
             
-
             col++;
         }
     }

@@ -48,11 +48,18 @@ extern int g_score;      // game score: 1 point for every food eaten
 typedef struct snake {
     // TODO: Define your snake struct! (part 3A)
     // Store any necessary information about your snake here.
-    size_t snake_row;
-    size_t snake_column;
-    enum input_key snake_direction;
-    node_t* snake_head = malloc(sizeof(node_t));
+    //size_t snake_row;
+    //size_t snake_column;
+    //enum input_key snake_direction;
+    node_t* snake_head; // will contain data about position and direction of each snake segment [row, column, direction]
 } snake_t;
+
+//data for one segment of the snake, stored in the linked list
+typedef struct segment_data{
+    size_t row;
+    size_t column;
+    enum input_key direction;
+} segment_data_t;
 
 void set_seed(unsigned seed);
 unsigned generate_index(unsigned size);

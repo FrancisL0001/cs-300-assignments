@@ -134,10 +134,16 @@ int main(int argc, char** argv) {
         // wait (for some specified amount of time) for user input
         usleep(100000);
         //update the game state based on user input
-        update(cells, width, height, &snake, get_input(), 0);
+        update(cells, width, height, &snake, get_input(), snake_grows);
         //render the new game state to the screen
         render_game(cells, width, height);
     }
     // TODO: uncomment the line of code below (part 1A)
     end_game(cells, width, height, &snake);
+
+
+    //segment_data_t* head = (segment_data_t*) (&snake)->snake_head->data;
+    while((&snake)->snake_head){
+        free(ll_remove_first(&(&snake)->snake_head));
+    }
 }

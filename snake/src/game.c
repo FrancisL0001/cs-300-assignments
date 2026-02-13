@@ -32,44 +32,108 @@ void update(int* cells, size_t width, size_t height, snake_t* snake_p,
     // increases by 1. This function assumes that the board is surrounded by
     // walls, so it does not handle the case where a snake runs off the board.
 
-    // TODO: implement!
+    // TODO: implement:
 
-    size_t previous_row = snake_p->snake_row;
-    size_t previous_column = snake_p->snake_column;
-    
-    if (input != INPUT_NONE){
-        snake_p->snake_direction = input;
-    } 
+    if (g_game_over) return;
 
-    if((snake_p->snake_direction == INPUT_RIGHT) || (snake_p->snake_direction == INPUT_NONE)){
-        snake_p->snake_column += 1;
-    } else if(snake_p->snake_direction == INPUT_LEFT){
-        snake_p->snake_column -= 1;
-    } else if(snake_p->snake_direction == INPUT_UP){
-        snake_p->snake_row -= 1;
-    } else if(snake_p->snake_direction == INPUT_DOWN){
-        snake_p->snake_row += 1;
-    }
 
-    if (cells[width * snake_p->snake_row + snake_p->snake_column] == FLAG_WALL){
+   // Get current head
+   segment_data_t* head =
+       (segment_data_t*) snake_p->snake_head->data;
+
+   // Determine direction
+   enum input_key direction = head->direction;
+
+
+   // Care for incorrect directions
+   if( growing && (((input == INPUT_UP) && (direction == INPUT_DOWN)) ||
+	((input == INPUT_DOWN) && (direction == INPUT_UP)) ||
+	((input == INPUT_RIGHT) && (direction == INPUT_LEFT)) ||
+	((input == INPUT_LEFT) && (direction == INPUT_RIGHT))) ){
+	    input = INPUT_NONE;
+   }
+
+
+   if (input != INPUT_NONE) {
+       direction = input;
+   }   
+
+
+   // Compute new head position (DO NOT modify old head yet)
+   size_t new_row = head->row;
+   size_t new_col = head->column;
+
+
+   if (direction == INPUT_RIGHT) new_col++;
+   else if (direction == INPUT_LEFT) new_col--;
+   else if (direction == INPUT_UP) new_row--;
+   else if (direction == INPUT_DOWN) new_row++;
+
+
+   int target_cell = cells[width * new_row + new_col];
+
+   // check collision with wall
+   if ((target_cell & FLAG_WALL)){
         g_game_over = 1;
-    } else {
-        // Clear the previous cell in which the snake was
-        int current_cell = cells[width * previous_row + previous_column];
-        cells[width * previous_row + previous_column] = current_cell ^ FLAG_SNAKE;
+        return;
+   }
 
+   // Handle food
+   if (target_cell & FLAG_FOOD) {
 
-        int cell = cells[width * snake_p->snake_row + snake_p->snake_column];
-        if(cell == FLAG_GRASS){
-            cells[width * snake_p->snake_row + snake_p->snake_column] = FLAG_SNAKE | cell;
-        } else if((cell&FLAG_FOOD) == FLAG_FOOD) {
-            cells[width * snake_p->snake_row + snake_p->snake_column] = (cell ^ FLAG_FOOD) | FLAG_SNAKE;
-            place_food(cells, width, height);
-            g_score += 1;
-        }else {
-            cells[width * snake_p->snake_row + snake_p->snake_column] = FLAG_SNAKE;
+        // Allocate new head segment
+        segment_data_t* new_head = malloc(sizeof(segment_data_t));
+        new_head->row = new_row;
+        new_head->column = new_col;
+        new_head->direction = direction; 
+
+        // Insert new head into linked list
+        ll_insert_first(&snake_p->snake_head, new_head);
+
+        // Set new head cell
+        cells[width * new_row + new_col] |= FLAG_SNAKE;
+
+        g_score++;
+        cells[width * new_row + new_col] ^= FLAG_FOOD;
+        if (growing == 0){
+            segment_data_t* tail = (segment_data_t*) ll_remove_last(&snake_p->snake_head);
+            // Clear old tail cell
+            cells[width * tail->row + tail->column] &= ~FLAG_SNAKE;
+            free(tail);
         }
+
+        place_food(cells, width, height);
+        return;
+   }
+
+    segment_data_t* tail = (segment_data_t*) ll_remove_last(&snake_p->snake_head);
+
+    int is_snake = target_cell & FLAG_SNAKE;
+    int is_tail = (new_row == tail->row && new_col == tail->column);
+
+    if (is_snake && !(is_tail)) {
+        free(tail);
+        g_game_over = 1;
+        return;
     }
+
+    // Clear old tail cell
+    cells[width * tail->row + tail->column] &= ~FLAG_SNAKE;
+    free(tail);
+
+
+   // Allocate new head segment
+   segment_data_t* new_head = malloc(sizeof(segment_data_t));
+   new_head->row = new_row;
+   new_head->column = new_col;
+   new_head->direction = direction;    
+
+
+    // Insert new head into linked list
+    ll_insert_first(&snake_p->snake_head, new_head);
+
+    // Set new head cell
+    cells[width * new_row + new_col] |= FLAG_SNAKE;
                 
 }
 
