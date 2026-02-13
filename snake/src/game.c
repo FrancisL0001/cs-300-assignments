@@ -210,7 +210,12 @@ void teardown(int* cells, snake_t* snake_p) {
     // TODO: implement! (part 3A)
 
 
-    while(snake_p->snake_head){
-        free(ll_remove_first(&snake_p->snake_head));
+     // Free snake segments
+    while (snake_p->snake_head) {
+        segment_data_t* seg =
+            (segment_data_t*) ll_remove_first(&snake_p->snake_head);
+        free(seg);
     }
+
+    free(snake_p->snake_head);
 }
