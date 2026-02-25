@@ -2,6 +2,9 @@
 #include "dmalloc.hh"
 #include <cassert>
 #include <cstring>
+#include <stddef.h>
+// global variable to contain statistics about the heap
+struct dmalloc_stats global_stats = {0, 0, 0, 0, 0, 0, 0, 0};
 
 /**
  * dmalloc(sz,file,line)
@@ -17,7 +20,28 @@
 void* dmalloc(size_t sz, const char* file, long line) {
     (void) file, (void) line;   // avoid uninitialized variable warnings
     // Your code here.
-    return base_malloc(sz);
+    block_t* ptr = (block_t*)base_malloc(sizeof(block_t) + sz);
+    if (ptr) {
+        // *((size_t*)ptr) = sz;   // This line might be readded if doesn't work
+        ptr->size = sz;
+        global_stats.nactive++;
+        global_stats.active_size += sz;
+        global_stats.ntotal++;
+        global_stats.total_size += sz;
+
+        if (!global_stats.heap_min || (uintptr_t)ptr < global_stats.heap_min) {
+            global_stats.heap_min = (uintptr_t)ptr;
+        }
+        if (!global_stats.heap_max || (uintptr_t)ptr + sz > global_stats.heap_max) {
+            global_stats.heap_max = (uintptr_t)ptr + sz + sizeof(block_t);
+        }
+        return (void*)ptr->data ;
+    } else {
+        global_stats.nfail++;
+        global_stats.fail_size += sz;
+        return ptr;
+    }
+    
 }
 
 /**
@@ -32,7 +56,16 @@ void* dmalloc(size_t sz, const char* file, long line) {
 void dfree(void* ptr, const char* file, long line) {
     (void) file, (void) line;   // avoid uninitialized variable warnings
     // Your code here.
-    base_free(ptr);
+    if (ptr == nullptr) {
+        return;
+    }
+    // block_t* block_ptr = (block_t*)((char*)ptr - offsetof(block_t, data));
+    block_t* block_ptr = (block_t*)((char*)ptr - sizeof(block_t));
+    size_t size = block_ptr->size;
+    global_stats.nactive--;
+    global_stats.active_size -= size;
+
+    base_free(block_ptr);
 }
 
 /**
@@ -65,8 +98,9 @@ void* dcalloc(size_t nmemb, size_t sz, const char* file, long line) {
  */
 void get_statistics(dmalloc_stats* stats) {
     // Stub: set all statistics to enormous numbers
-    memset(stats, 255, sizeof(dmalloc_stats));
+    // memset(stats, 255, sizeof(dmalloc_stats));
     // Your code here.
+    *stats = global_stats;
 }
 
 /**

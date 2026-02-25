@@ -6,6 +6,11 @@
 #include <cstdio>
 #include <new>
 
+#include <cstddef> 
+
+// supply global_stats to the global scope
+extern struct dmalloc_stats global_stats;
+
 /**
  * dmalloc(sz,file,line)
  *      malloc() wrapper. Dynamically allocate the requested amount `sz` of memory and
@@ -56,6 +61,14 @@ struct dmalloc_stats {
     uintptr_t heap_min;                 // smallest allocated addr
     uintptr_t heap_max;                 // largest allocated addr
 };
+
+// Struct used in dmalloc and dfree to store information about each block of memory allocated on the heap. Here we leverage
+// the fact that in a structure the blocks are aligned in memory with automatic padding. 
+// So no matter what the size inherently is, we won't have to worry about the size of the struct itself when we allocate memory on the heap.
+typedef struct block_t{
+    size_t size;
+    alignas(max_align_t) unsigned char data[];
+} block_t;
 
 /**
  * get_statistics(stats)
