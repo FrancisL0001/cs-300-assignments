@@ -8,6 +8,7 @@
 
 #define MY_SIZE_MAX 18446744073709551615UL
 #define KEY 0xABCDEF
+#define SECRET 0xFEBCBA
 // global variable to contain statistics about the heap
 struct dmalloc_stats global_stats = {0, 0, 0, 0, 0, 0, 0, 0};
 
@@ -36,7 +37,7 @@ void* dmalloc(size_t sz, const char* file, long line) {
         return nullptr;
     }
 
-    block_t* ptr = (block_t*)base_malloc(sizeof(block_t) + sz);
+    block_t* ptr = (block_t*)base_malloc(sizeof(block_t) + sz + sizeof(size_t));
     if (ptr) {
         // *((size_t*)ptr) = sz;   // This line might be readded if doesn't work
         ptr->size = sz;
@@ -51,6 +52,10 @@ void* dmalloc(size_t sz, const char* file, long line) {
         }
         if (!global_stats.heap_max || (uintptr_t)ptr + sz > global_stats.heap_max) {
             global_stats.heap_max = (uintptr_t)ptr + sz + sizeof(block_t);
+        }
+
+        for (int i = 0; i < 8; i++) {
+            *((char*)ptr->data + sz + i) = "SECRETS"[i];
         }
         return (void*)ptr->data ;
     } else {
@@ -90,6 +95,12 @@ void dfree(void* ptr, const char* file, long line) {
         abort();
     }
 
+    
+    // if(strcmp(*((char*)block_ptr->data + block_ptr->size), "SECRET") != 0){
+    //     fprintf(stderr, "MEMORY BUG: %s:%ld: detected wild write during free of pointer %p", file, line, ptr);
+    //     abort();
+    // }
+
     if ((uintptr_t)block_ptr < global_stats.heap_min || (uintptr_t)block_ptr > global_stats.heap_max) {
         fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not in heap", file, line, ptr);
         abort();
@@ -103,6 +114,13 @@ void dfree(void* ptr, const char* file, long line) {
     if((block_ptr->key != KEY)){
         fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not allocated", file, line, ptr);
         abort();
+    }
+
+    for (int i = 0; i < 8; i++) {
+        if (*((char*)block_ptr->data + block_ptr->size + i) != "SECRETS"[i]) {
+            fprintf(stderr, "MEMORY BUG: %s:%ld: detected wild write during free of pointer %p", file, line, ptr);
+            abort();
+        }
     }
 
     
