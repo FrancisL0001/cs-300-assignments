@@ -67,6 +67,7 @@ struct dmalloc_stats {
 // So no matter what the size inherently is, we won't have to worry about the size of the struct itself when we allocate memory on the heap.
 typedef struct block_t{
     size_t size;
+    unsigned long key;
     alignas(max_align_t) unsigned char data[];
 } block_t;
 

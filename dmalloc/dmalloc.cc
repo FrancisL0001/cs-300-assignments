@@ -7,6 +7,7 @@
 
 
 #define MY_SIZE_MAX 18446744073709551615UL
+#define KEY 0xABCDEF
 // global variable to contain statistics about the heap
 struct dmalloc_stats global_stats = {0, 0, 0, 0, 0, 0, 0, 0};
 
@@ -39,6 +40,7 @@ void* dmalloc(size_t sz, const char* file, long line) {
     if (ptr) {
         // *((size_t*)ptr) = sz;   // This line might be readded if doesn't work
         ptr->size = sz;
+        ptr->key = KEY;
         global_stats.nactive++;
         global_stats.active_size += sz;
         global_stats.ntotal++;
@@ -74,13 +76,47 @@ void dfree(void* ptr, const char* file, long line) {
     if (ptr == nullptr) {       
         return;
     }
+
     // block_t* block_ptr = (block_t*)((char*)ptr - offsetof(block_t, data));
     block_t* block_ptr = (block_t*)((char*)ptr - sizeof(block_t));
+
+    if (((uintptr_t)block_ptr % alignof(block_t) != 0)) {
+        fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not allocated", file, line, ptr);
+        abort();
+    }
+
+    if (!block_ptr){
+        fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not in heap", file, line, ptr);
+        abort();
+    }
+
+    if ((uintptr_t)block_ptr < global_stats.heap_min || (uintptr_t)block_ptr > global_stats.heap_max) {
+        fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not in heap", file, line, ptr);
+        abort();
+    }
+
+    if (block_ptr->size == 0) {
+        fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, double free", file, line, ptr);
+        abort();
+    }
+
+    if((block_ptr->key != KEY)){
+        fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not allocated", file, line, ptr);
+        abort();
+    }
+
+    
+
+    
     size_t size = block_ptr->size;
+    block_ptr->key = 0;
+    block_ptr->size = 0;
     global_stats.nactive--;
     global_stats.active_size -= size;
+   
 
     base_free(block_ptr);
+
 }
 
 /**
