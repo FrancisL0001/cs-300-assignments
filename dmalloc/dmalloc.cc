@@ -3,6 +3,10 @@
 #include <cassert>
 #include <cstring>
 #include <stddef.h>
+#include <math.h>
+
+
+#define MY_SIZE_MAX 18446744073709551615UL
 // global variable to contain statistics about the heap
 struct dmalloc_stats global_stats = {0, 0, 0, 0, 0, 0, 0, 0};
 
@@ -20,6 +24,17 @@ struct dmalloc_stats global_stats = {0, 0, 0, 0, 0, 0, 0, 0};
 void* dmalloc(size_t sz, const char* file, long line) {
     (void) file, (void) line;   // avoid uninitialized variable warnings
     // Your code here.
+
+    if (sz == 0) {
+        return nullptr;
+    }
+
+    if (sz > (MY_SIZE_MAX - sizeof(block_t))) { // check for overflow
+        global_stats.nfail++;
+        global_stats.fail_size += sz;
+        return nullptr;
+    }
+
     block_t* ptr = (block_t*)base_malloc(sizeof(block_t) + sz);
     if (ptr) {
         // *((size_t*)ptr) = sz;   // This line might be readded if doesn't work
@@ -56,7 +71,7 @@ void* dmalloc(size_t sz, const char* file, long line) {
 void dfree(void* ptr, const char* file, long line) {
     (void) file, (void) line;   // avoid uninitialized variable warnings
     // Your code here.
-    if (ptr == nullptr) {
+    if (ptr == nullptr) {       
         return;
     }
     // block_t* block_ptr = (block_t*)((char*)ptr - offsetof(block_t, data));
@@ -83,6 +98,16 @@ void dfree(void* ptr, const char* file, long line) {
  */
 void* dcalloc(size_t nmemb, size_t sz, const char* file, long line) {
     // Your code here (to fix test014).
+
+    if (nmemb == 0 || sz == 0) { // return a null pointer for base case
+        return nullptr;
+    }
+
+    if (nmemb > MY_SIZE_MAX / sz){ // check for overflow
+        global_stats.nfail++;
+        global_stats.fail_size += nmemb * sz;
+        return nullptr;
+    }
     void* ptr = dmalloc(nmemb * sz, file, line);
     if (ptr) {
         memset(ptr, 0, nmemb * sz);
