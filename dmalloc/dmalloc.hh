@@ -14,6 +14,11 @@ extern struct dmalloc_stats global_stats;
 // supply allocations to the global scope
 extern struct allocation_info* allocations;
 
+
+// unique index for each allocation, used to check for double frees
+extern size_t memory_index;
+
+
 /**
  * dmalloc(sz,file,line)
  *      malloc() wrapper. Dynamically allocate the requested amount `sz` of memory and
@@ -70,6 +75,7 @@ struct dmalloc_stats {
 // So no matter what the size inherently is, we won't have to worry about the size of the struct itself when we allocate memory on the heap.
 typedef struct block_t{
     size_t size;
+    size_t index;
     unsigned long key;
     alignas(max_align_t) unsigned char data[];
 } block_t;
@@ -81,8 +87,10 @@ typedef struct allocation_info {
     const char* file;
     long line;
     void* address;
+    size_t index;
     allocation_info* next;
 } allocation_info;
+
 
 /**
  * get_statistics(stats)

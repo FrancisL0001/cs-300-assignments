@@ -9,10 +9,13 @@
 #define MY_SIZE_MAX 18446744073709551615UL
 #define KEY 0xABCDEF
 #define SECRET 0xFEBCBA
+#define SIZE_KEY 12345
 // global variable to contain statistics about the heap
 struct dmalloc_stats global_stats = {0, 0, 0, 0, 0, 0, 0, 0};
 
-allocation_info* allocations = NULL;// array to store info about each allocation, used in the leak report
+allocation_info* allocations = NULL;// store info about each allocation, used in the leak report
+
+size_t memory_index = 0; // unique index for each allocation, used to check for double frees
 
 /**
  * dmalloc(sz,file,line)
@@ -43,7 +46,11 @@ void* dmalloc(size_t sz, const char* file, long line) {
     if (ptr) {
         // *((size_t*)ptr) = sz;   // This line might be readded if doesn't work
         ptr->size = sz;
+        ptr->index = memory_index;
         ptr->key = KEY;
+        
+        memory_index++;
+
         global_stats.nactive++;
         global_stats.active_size += sz;
         global_stats.ntotal++;
@@ -65,6 +72,7 @@ void* dmalloc(size_t sz, const char* file, long line) {
         node->size = sz;
         node->file = file;
         node->line = line;
+        node->index = ptr->index;
 
         if(!allocations){
             allocations = node;
@@ -94,51 +102,71 @@ void* dmalloc(size_t sz, const char* file, long line) {
  */
 void dfree(void* ptr, const char* file, long line) {
     (void) file, (void) line;   // avoid uninitialized variable warnings
+    
     // Your code here.
     if (ptr == nullptr) {       
         return;
     }
+    
+    // check if the pointer is not in the heap and as such out of bounds
+    if ((uintptr_t)ptr < global_stats.heap_min || (uintptr_t)ptr > global_stats.heap_max) { 
+        fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not in heap", file, line, ptr);
+        abort();
+    }
 
-    // block_t* block_ptr = (block_t*)((char*)ptr - offsetof(block_t, data));
     block_t* block_ptr = (block_t*)((char*)ptr - sizeof(block_t));
 
-    if (((uintptr_t)block_ptr % alignof(block_t) != 0)) {
+    if (((uintptr_t)block_ptr % alignof(block_t) != 0)) { // check if it allocated with malloc and as such is not alligned properly
         fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not allocated", file, line, ptr);
         abort();
     }
 
-    if (!block_ptr){
+    if (!block_ptr){ // in case the pointer is not in the heap
         fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not in heap", file, line, ptr);
         abort();
     }
 
-    
-    // if(strcmp(*((char*)block_ptr->data + block_ptr->size), "SECRET") != 0){
-    //     fprintf(stderr, "MEMORY BUG: %s:%ld: detected wild write during free of pointer %p", file, line, ptr);
-    //     abort();
-    // }
 
-    if ((uintptr_t)block_ptr < global_stats.heap_min || (uintptr_t)block_ptr > global_stats.heap_max) {
+    if ((uintptr_t)block_ptr < global_stats.heap_min || (uintptr_t)block_ptr > global_stats.heap_max) { // check it the pointer is not in the heap and as such out of bounds
         fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not in heap", file, line, ptr);
         abort();
     }
 
-    if (block_ptr->size == 0) {
+    if (block_ptr->size == SIZE_KEY) { // create a specific key to check for when a pointer is freed, if the key is already there then it means that the pointer was already freed and we have a double free
         fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, double free", file, line, ptr);
         abort();
     }
 
-    if((block_ptr->key != KEY)){
-        fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not allocated", file, line, ptr);
+    if((block_ptr->key != KEY)){ // check if the pointer was allocated with malloc by using a key that is only added to blocks allocated with malloc, if the key is not there then it means that the pointer was not allocated with malloc and as such is an invalid free
+        fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, not allocated\n", file, line, ptr);
+
+        // cases where the pointer is in an allocated block but not at the start
+        if(!allocations->next){ 
+            uintptr_t difference = (uintptr_t)ptr - (uintptr_t)allocations->address;
+            fprintf(stderr, "%s:%ld: %p is %lu bytes inside a %zu byte region allocated here", allocations->file, allocations->line, ptr, difference, allocations->size);
+            abort();
+        }
+
+        allocation_info* curr = allocations;
+        while(curr->next){
+            if ((uintptr_t)ptr > (uintptr_t)curr->address && (uintptr_t)ptr < (uintptr_t)curr->next->address) { 
+                uintptr_t difference = (uintptr_t)ptr - (uintptr_t)curr->address;
+                fprintf(stderr, "%s:%ld: %p is %lu bytes inside a %zu byte region allocated here", curr->file, curr->line, ptr, difference, curr->size);
+                break;
+            }
+            curr = curr->next;
+        }
         abort();
     }
 
-    for (int i = 0; i < 8; i++) {
+    // check for the secret key to detect wild writes, if the key is not there then it means that there was a wild write and the memory was corrupted
+    for (int i = 0; i < 8; i++) { 
         if (*((char*)block_ptr->data + block_ptr->size + i) != "SECRETS"[i]) {
             fprintf(stderr, "MEMORY BUG: %s:%ld: detected wild write during free of pointer %p", file, line, ptr);
             abort();
         }
     }
+
 
     allocation_info* curr = allocations;
 
@@ -153,15 +181,20 @@ void dfree(void* ptr, const char* file, long line) {
             curr = curr->next;
         }
 
+        // if we reach the end and the block's index is smaller than the memory index it means it was already freed and we have a double free
+        if(!curr->next && block_ptr->index < memory_index){
+            fprintf(stderr, "MEMORY BUG: %s:%ld: invalid free of pointer %p, double free", file, line, ptr);
+            abort();
+        }
+
         allocation_info* to_free = curr->next;
         curr->next = to_free->next;
         base_free(to_free);
     }
 
-    
     size_t size = block_ptr->size;
     block_ptr->key = 0;
-    block_ptr->size = 0;
+    block_ptr->size = SIZE_KEY;
     global_stats.nactive--;
     global_stats.active_size -= size;
    
@@ -227,6 +260,7 @@ void print_statistics() {
            stats.nactive, stats.ntotal, stats.nfail);
     printf("alloc size:  active %10llu   total %10llu   fail %10llu\n",
            stats.active_size, stats.total_size, stats.fail_size);
+
 }
 
 /**  
@@ -244,4 +278,5 @@ void print_leak_report() {
         curr = curr->next;
         base_free(to_free); // free the memory allocated to the allocations during the program
     }
+
 }
