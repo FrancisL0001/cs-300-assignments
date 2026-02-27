@@ -11,6 +11,9 @@
 // supply global_stats to the global scope
 extern struct dmalloc_stats global_stats;
 
+// supply allocations to the global scope
+extern struct allocation_info* allocations;
+
 /**
  * dmalloc(sz,file,line)
  *      malloc() wrapper. Dynamically allocate the requested amount `sz` of memory and
@@ -72,6 +75,14 @@ typedef struct block_t{
 } block_t;
 
 
+// structure to store info about each allocation, used in the leak report
+typedef struct allocation_info {
+    size_t size;
+    const char* file;
+    long line;
+    void* address;
+    allocation_info* next;
+} allocation_info;
 
 /**
  * get_statistics(stats)

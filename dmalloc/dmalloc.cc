@@ -12,6 +12,8 @@
 // global variable to contain statistics about the heap
 struct dmalloc_stats global_stats = {0, 0, 0, 0, 0, 0, 0, 0};
 
+allocation_info* allocations = NULL;// array to store info about each allocation, used in the leak report
+
 /**
  * dmalloc(sz,file,line)
  *      malloc() wrapper. Dynamically allocate the requested amount `sz` of memory and 
@@ -57,6 +59,21 @@ void* dmalloc(size_t sz, const char* file, long line) {
         for (int i = 0; i < 8; i++) {
             *((char*)ptr->data + sz + i) = "SECRETS"[i];
         }
+
+        allocation_info* node = (allocation_info*)base_malloc(sizeof(allocation_info));
+        node->address = ptr->data;
+        node->size = sz;
+        node->file = file;
+        node->line = line;
+
+        if(!allocations){
+            allocations = node;
+            node->next = NULL;
+        } else {
+            node->next = allocations;
+        }
+        
+        allocations = node;
         return (void*)ptr->data ;
     } else {
         global_stats.nfail++;
@@ -123,7 +140,23 @@ void dfree(void* ptr, const char* file, long line) {
         }
     }
 
-    
+    allocation_info* curr = allocations;
+
+    if (curr->address == ptr){
+        allocations = curr->next;
+        base_free(curr);
+    } else {
+        while (curr->next){
+            if (curr->next->address == ptr) {
+                break;
+            }
+            curr = curr->next;
+        }
+
+        allocation_info* to_free = curr->next;
+        curr->next = to_free->next;
+        base_free(to_free);
+    }
 
     
     size_t size = block_ptr->size;
@@ -203,4 +236,12 @@ void print_statistics() {
  */
 void print_leak_report() {
     // Your code here.
+
+    allocation_info* curr = allocations;
+    while(curr){
+        printf("LEAK CHECK: %s:%ld: allocated object %p with size %zu\n", curr->file, curr->line, curr->address, curr->size);
+        allocation_info* to_free = curr;
+        curr = curr->next;
+        base_free(to_free); // free the memory allocated to the allocations during the program
+    }
 }
