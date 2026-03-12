@@ -48,6 +48,12 @@ struct io300_file {
 
     // TODO: Your properties go here!
 
+    // data for the cache, first is position of the RW_head, second is 
+    // start_position of the cache in the file, third is number of valid bytes in the cache
+    int cache_data[3];  
+
+    int dirty;
+
     /* Used for debugging, keep track of which io300_file is which */
     char* description;
     /* To tell if we are getting the performance we are expecting */
@@ -58,13 +64,6 @@ struct io300_file {
     } stats;
 };
 
-// data for the cache, first is position of the RW_head, second is 
-// start_position of the cache in the file, third is number of valid bytes in the cache
-int cache_data[3] = {0, 0, 0}; 
-
-
-// cache
-char cache[CACHE_SIZE];
 
 
 /*
@@ -158,52 +157,105 @@ struct io300_file* io300_open(const char* const path, int mode,
 
     // TODO: Initialize your metadata!
 
+    ret->cache_data[0] = 0;  // RW head position inside cache
+    ret->cache_data[1] = 0;  // cache start position in the file
+    ret->cache_data[2] = 0;  // number of valid bytes currently in cache
+
+    ret->dirty = 0;
+
     check_invariants(ret);
     dbg(ret, "Just finished initializing file from path: %s\n", path);
     return ret;
 }
 
+
 int io300_seek(struct io300_file* const f, off_t const pos) {
     check_invariants(f);
     f->stats.seeks++;
 
-    // TODO: Implement!
+    if (pos < 0) {
+        return -1;
+    }
 
-    if (cache_data[2] == 0){
-        if((long long)pos < CACHE_SIZE){
-            cache_data[2] = read(f->fd, cache, 8);
-            cache_data[0] = (int)pos;
-            if(cache_data[2] == 0){
+    /* Case 1: cache currently empty */
+    if (f->cache_data[2] == 0) {
+
+        if ((long long)pos < CACHE_SIZE) {
+            f->cache_data[1] = 0;
+
+            if (lseek(f->fd, 0, SEEK_SET) == -1) {
                 for(int i = 0; i < (int)pos; i++){
-                    cache[i] = '\0';
+                    f->cache[i] = '\0';
+                    f->cache_data[0]++;
                 }
-                cache_data[2] = (int)pos;
+                f->cache_data[2] = (int)pos;
+                return pos;
             }
-        } else {
-            lseek(f->fd, pos, SEEK_SET);
-            cache_data[2] = read(f->fd, cache, 8);
-            cache_data[1] = pos;
-            cache_data[0] = 0;
+
+            f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+            if (f->cache_data[2] <= 0) {
+                for(int i = 0; i < (int)pos; i++){
+                    f->cache[i] = '\0';
+                    f->cache_data[0]++;
+                }
+                f->cache_data[2] = (int)pos;
+                return pos;
+            }
+
+            f->cache_data[0] = pos;
+        } 
+        else {
+
+            if (lseek(f->fd, pos, SEEK_SET) == -1) {
+                return -1;
+            }
+
+            f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+            if (f->cache_data[2] < 0) {
+                return -1;
+            }
+
+            f->cache_data[1] = pos;
+            f->cache_data[0] = 0;
         }
-        return pos;
-    } else if ((long long)pos < (long long)(cache_data[1]+cache_data[2])){
-        if(cache_data[1] > 0){
-            cache_data[0] = (int)pos - cache_data[1];
-        } else {
-            cache_data[0] = pos;
-        }
-        return pos;
-    } else {
-        lseek(f->fd, cache_data[1], SEEK_SET);
-        write(f->fd, cache, 8);
-        lseek(f->fd, pos, SEEK_SET);
-        cache_data[2] = read(f->fd, cache, 8);
-        cache_data[0] = 0;
-        cache_data[1] = pos;
+
         return pos;
     }
-    return (off_t)-1;
+
+    /* Case 2: position already inside cache window */
+    else if (pos >= f->cache_data[1] &&
+             pos < f->cache_data[1] + f->cache_data[2]) {
+
+        f->cache_data[0] = pos - f->cache_data[1];
+        return pos;
+    }
+
+    /* Case 3: outside cache window → load new window */
+    else {
+
+        if (lseek(f->fd, pos, SEEK_SET) == -1) {
+            return -1;
+        }
+
+        if (f->dirty) {
+            lseek(f->fd, f->cache_data[1], SEEK_SET);
+            write(f->fd, f->cache, f->cache_data[2]);
+            f->dirty = 0;
+        }
+
+        f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+        if (f->cache_data[2] < 0) {
+            return -1;
+        }
+
+        f->cache_data[1] = pos;
+        f->cache_data[0] = 0;
+
+        return pos;
+    }
 }
+
+
 
 int io300_close(struct io300_file* const f) {
     check_invariants(f);
@@ -214,11 +266,9 @@ int io300_close(struct io300_file* const f) {
            f->stats.seeks);
 #endif
 
-    // TODO: Implement!
-
-    if(cache_data[2] > 0){
-        lseek(f->fd, cache_data[1], SEEK_SET);
-        write(f->fd, cache, 8);
+    if(f->cache_data[2] > 0){
+        lseek(f->fd, f->cache_data[1], SEEK_SET);
+        write(f->fd, f->cache, 8);
     }
 
     close(f->fd);
@@ -226,6 +276,8 @@ int io300_close(struct io300_file* const f) {
     free(f);
     return 0;
 }
+
+
 
 /*
  * io300_filesize: Get the size of a file This function is part of the
@@ -246,275 +298,372 @@ off_t io300_filesize(struct io300_file* const f) {
     }
 }
 
+// int io300_readc(struct io300_file* const f) {
+//     check_invariants(f);
+
+//     unsigned char c;
+
+//     if (f->cache_data[2] == 0){
+//         f->cache_data[2] = read(f->fd, f->cache, 8);
+//         if (f->cache_data[2] == 0){
+//             return -1;
+//         }
+//     } else if((f->cache_data[0] + 1) <= f->cache_data[2]){
+//         goto OK;
+//     } else if (f->cache_data[2] == CACHE_SIZE){
+//         lseek(f->fd, f->cache_data[1], SEEK_SET);
+//         write(f->fd, f->cache, 8);
+//         f->cache_data[2] = read(f->fd, f->cache, 8);
+//         if(f->cache_data[2] == 0 || f->cache_data[2] == -1){
+//             return -1;
+//         }
+//         f->cache_data[0] = 0;
+//         f->cache_data[1]+=8;
+//     } else {
+//         return -1;
+//     }
+
+// OK:
+//     c = f->cache[f->cache_data[0]];
+//     f->cache_data[0]++;
+//     return c;
+// }
+
 int io300_readc(struct io300_file* const f) {
     check_invariants(f);
 
-    // TODO: Implement!
     unsigned char c;
-    // if (read(f->fd, &c, 1) == 1) {
-    //     return c;
-    // } else {
-    //     return -1;
-    // }
-    if (cache_data[2] == 0){ // load the first 8 bytes into the cache if the cache is initially empty
-        cache_data[2] = read(f->fd, cache, 8);
-        if (cache_data[2] == 0){
+
+    /* Case 1: cache empty → load first window */
+    if (f->cache_data[2] == 0) {
+
+        if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
             return -1;
         }
-    } else if((cache_data[0] + 1) <= cache_data[2]){
-        goto OK;
-    } else if (cache_data[2] == CACHE_SIZE){
-        lseek(f->fd, cache_data[1], SEEK_SET);
-        write(f->fd, cache, 8);
-        cache_data[2] = read(f->fd, cache, 8);
-        cache_data[0] = 0;
-        cache_data[1]+=8;
-    } else {
-        return -1;
+
+        f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+        if (f->cache_data[2] <= 0) {
+            return -1;
+        }
+
+        f->cache_data[0] = 0;
     }
 
-    
+    /* Case 2: head reached end of valid cache → load next window */
+    if (f->cache_data[0] >= f->cache_data[2]) {
 
-    OK:
-    c = cache[cache_data[0]];
-    cache_data[0]++;
+        if (f->dirty) {
+            lseek(f->fd, f->cache_data[1], SEEK_SET);
+            write(f->fd, f->cache, f->cache_data[2]);
+            f->dirty = 0;
+        }
+        
+        f->cache_data[1] += f->cache_data[2];
+
+        if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+            return -1;
+        }
+
+
+        f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+        if (f->cache_data[2] <= 0) {
+            return -1;
+        }
+
+        f->cache_data[0] = 0;
+    }
+
+    /* Read character from cache */
+    c = f->cache[f->cache_data[0]];
+    f->cache_data[0]++;
+
     return c;
 }
-
 
 
 
 int io300_writec(struct io300_file* f, int ch) {
     check_invariants(f);
-    // TODO: Implement!
-    // unsigned char const c = (unsigned char)ch;
-    // if (write(f->fd, &c, 1) == 1) {
-    //     return c;
-    // } else {
-    //     return -1;
-    // }
-
 
     unsigned char const c = (unsigned char)ch;
-    if (cache_data[2] == 0){ // load the first 8 bytes into the cache if the cache is initially empty
-        cache_data[2] = read(f->fd, cache, 8);
-        if (cache_data[2] == -1){
+
+    /* Case 1: Cache empty — load window first */
+    if (f->cache_data[2] == 0) {
+
+        if (lseek(f->fd, 0, SEEK_SET) == -1) {
             return -1;
         }
 
-        if (cache_data[2] == 0){
-            goto EMPTY_FILE;
+        f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+        if (f->cache_data[2] < 0) {
+            return -1;
         }
-    } else if(cache_data[0] <= cache_data[2]){
-        goto OK;
-    } else if (cache_data[2] == CACHE_SIZE){
-        loadnew:
-        lseek(f->fd, cache_data[1], SEEK_SET);
-        write(f->fd, cache, 8);
-        cache_data[2] = read(f->fd, cache, 8);
-        cache_data[0] = 0;
-        cache_data[1]+=8;
-    } else {
-        EMPTY_FILE:
-        cache_data[2]++;
-        cache[cache_data[0]] = c;
-        cache_data[0]++;
-        return c;
+
+        f->cache_data[0] = 0;
+        f->cache_data[1] = 0;
     }
 
-    
+    /* Case 2: If cache full and head at end → flush + reload */
+    if (f->cache_data[0] == CACHE_SIZE) {
 
-    OK:
-    if (cache_data[0] == cache_data[2] && cache_data[2] < CACHE_SIZE){
-        cache_data[2]++;
-    } else if (cache_data[0] == CACHE_SIZE){
-        goto loadnew;
+        if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+            return -1;
+        }
+
+        if (write(f->fd, f->cache, f->cache_data[2]) < 0) {
+            return -1;
+        }
+
+        if (lseek(f->fd,
+                  f->cache_data[1] + f->cache_data[2],
+                  SEEK_SET) == -1) {
+            return -1;
+        }
+
+        f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+        if (f->cache_data[2] < 0) {
+            return -1;
+        }
+
+        f->cache_data[1] += CACHE_SIZE;
+        f->cache_data[0] = 0;
     }
-    cache[cache_data[0]] = c;
-    cache_data[0]++;
+
+    /* Write character into cache */
+    f->cache[f->cache_data[0]] = c;
+    f->cache_data[0]++;
+    f->dirty = 1;
+
+    /* Extend valid bytes if writing past previous end */
+    if (f->cache_data[0] > f->cache_data[2]) {
+        f->cache_data[2] = f->cache_data[0];
+    }
+
     return c;
 }
 
-ssize_t io300_read(struct io300_file* const f, char* const buff,
+
+
+ssize_t io300_read(struct io300_file* const f,
+                   char* const buff,
                    size_t const sz) {
     check_invariants(f);
 
-    // TODO: Implement!
-
-    if (cache_data[2] == 0){  // check if there is data in the cache
-
-        cache_data[2] = read(f->fd, cache, 8); // load data if cache empty
-        if ((cache_data[2] == 0) || (cache_data[2] == -1)){ // return -1 if data loading failed
-            return -1;
-        }
-        
-        // check if data requested is larger than cache size and send to appropriate place
-        if ((long long)sz > (long long)cache_data[2] && cache_data[2] == CACHE_SIZE){
-            goto OVERFLOW;
-        }
-
-        // if we have enough data in cache, return what is needed of us
-        for(size_t i = 0; i < sz; i++){
-            buff[i] = cache[cache_data[0]];
-            cache_data[0]++;
-        }
-        return sz;
-
-    } else if((long long) (cache_data[0] + sz) <= (long long)cache_data[2]){ // check if data in cache is enough
-        
-        // return requested data if data in cache is enough
-        for(size_t i = 0; i < sz; i++){
-            buff[i] = cache[cache_data[0]];
-            cache_data[0]++;
-        }
-
-        return sz;
-
-    } else if (cache_data[2] == CACHE_SIZE){ // if data in cache is not enough, check that we're not at EOF
-
-        OVERFLOW: // care for cases where more data needs to be loaded 
-
-        int readable_bytes = CACHE_SIZE  - cache_data[0]; // find number of bytes we have
-        int remaining_bytes = sz - readable_bytes; // number of additional bytes needed
-        for (int i = 0; i < readable_bytes; i++){ // store the bytes we already have
-            buff[i] = cache[cache_data[0]];
-            cache_data[0]++;
-        }
-
-        // flush cache to file and load next data
-        lseek(f->fd, cache_data[1], SEEK_SET);
-        write(f->fd, cache, 8);
-
-        if(remaining_bytes > CACHE_SIZE){
-            char buffer[1000];
-            int read_bytes = read(f->fd, buffer, remaining_bytes + 8); // get 8 more bytes than needed
-
-            if (read_bytes == 0){
-                return readable_bytes;
-            }
-            for(int i = 0; i < read_bytes; i++){ // store the requested data in buff
-                buff[readable_bytes + i] = buffer[i];
-                if(i >= remaining_bytes){
-                    break;
-                }
-            }
-
-
-            int pos = 0;
-            if (read_bytes - 8 > 0){
-                for (int i = read_bytes - 8; i < read_bytes; i++){ // store the last 8 loaded bytes in the cache
-                    cache[pos] = buffer[i];
-                    pos++;
-                }
-
-                cache_data[2] = read_bytes - remaining_bytes;
-                cache_data[1] += read_bytes;
-            }
-
-            // modifying cache parameters
-            if (read_bytes < remaining_bytes){
-                cache_data[0] = 8;
-                return read_bytes + readable_bytes;
-            } else if(read_bytes - remaining_bytes >= CACHE_SIZE){
-                cache_data[0] = 0;
-                return sz;
-            } else {
-                cache_data[0] = CACHE_SIZE - (read_bytes - remaining_bytes);
-                return sz;
-            }
-        }
-
-        // if the remaining bytes do not overflow cache size, load the bytes directly into the cache
-        cache_data[2] = read(f->fd, cache, 8);
-        cache_data[0] = 0;
-        cache_data[1]+=8;
-
-        // supply the loaded data to the user
-        if (cache_data[2] == -1){
-            cache_data[2] = 0;
-            return readable_bytes;
-        }if (cache_data[2] < remaining_bytes){
-            for (int i = 0; i < cache_data[2]; i++){
-                buff[readable_bytes + i] = cache[cache_data[0]];
-                cache_data[0]++;
-            }
-            return (cache_data[2] + readable_bytes);
-        } else {
-            for (int i = 0; i < remaining_bytes; i++){
-                buff[readable_bytes + i] = cache[cache_data[0]];
-                cache_data[0]++;
-            }
-            return sz;
-        }
-
-    } else {
-        return -1;
+    if (sz == 0) {
+        return 0;
     }
 
-    return -1;
+    size_t total_read = 0;
 
+    while (total_read < sz) {
+
+        /* If cache empty or exhausted → reload */
+        if (f->cache_data[2] == 0 ||
+            f->cache_data[0] >= f->cache_data[2]) {
+
+            /* Check that the file is not dirty*/
+            if (f->dirty) {
+                lseek(f->fd, f->cache_data[1], SEEK_SET);
+                write(f->fd, f->cache, f->cache_data[2]);
+                f->dirty = 0;
+            }
+
+            /* Advance window */
+            f->cache_data[1] += f->cache_data[2];
+
+            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+                return -1;
+            }
+
+
+            f->cache_data[2] =
+                read(f->fd, f->cache, CACHE_SIZE);
+
+            if (f->cache_data[2] <= 0) {
+                break;  // EOF
+            }
+
+            f->cache_data[0] = 0;
+        }
+
+        /* Compute how many bytes we can read from cache */
+        size_t available =
+            f->cache_data[2] - f->cache_data[0];
+
+        size_t remaining =
+            sz - total_read;
+
+        size_t to_copy =
+            (available < remaining) ?
+            available : remaining;
+
+        /* Copy from cache */
+        for (size_t i = 0; i < to_copy; i++) {
+            buff[total_read + i] =
+                f->cache[f->cache_data[0] + i];
+        }
+
+        f->cache_data[0] += to_copy;
+        total_read += to_copy;
+    }
+
+    return total_read;
 }
 
 
-ssize_t io300_write(struct io300_file* const f, const char* buff,
+// ssize_t io300_write(struct io300_file* const f, const char* buff,
+//                     size_t const sz) {
+//     check_invariants(f);
+
+//     if (f->cache_data[2] == 0){
+
+//         if (sz > CACHE_SIZE){
+//             size_t written_bytes = write(f->fd, buff, sz);
+//             f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+//             f->cache_data[1] = sz;
+//             return written_bytes;
+//         }
+
+//         f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+
+//         for(int i = 0; i < (int)sz; i++){
+//             f->cache[i] = buff[i];
+//             f->cache_data[0]++;
+//         }
+
+//         return sz;
+
+//     } else if((long long)(f->cache_data[0] + sz) <= CACHE_SIZE){
+
+//         for(size_t i = 0; i < sz; i++){
+//             f->cache[f->cache_data[0]] = buff[i];
+//             f->cache_data[0]++;
+//         }
+
+//         if(f->cache_data[0] > f->cache_data[2]){
+//             f->cache_data[2] = f->cache_data[0];
+//         }
+
+//         return sz;
+
+//     } else if (f->cache_data[2] == CACHE_SIZE){
+
+//         char buffer[1000];
+
+//         for(int i = 0; i < f->cache_data[0]; i++){
+//             buffer[i] = f->cache[i];
+//         }
+
+//         for (int i = 0; i < (int)sz; i++){
+//             buffer[i + f->cache_data[0]] = buff[i];
+//         }
+
+//         write(f->fd, buffer, f->cache_data[0] + sz);
+
+//         f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+//         f->cache_data[1] = (f->cache_data[1] + f->cache_data[0]) + sz;
+//         f->cache_data[0] = 0;
+
+//         return sz;
+
+//     } else {
+//         return -1;
+//     }
+
+//     return -1;
+// }
+
+ssize_t io300_write(struct io300_file* const f,
+                    const char* buff,
                     size_t const sz) {
     check_invariants(f);
 
-    // TODO: Implement!
-
-    if (cache_data[2] == 0){  // check if there is data in the cache
-
-        if (sz > CACHE_SIZE){
-            size_t written_bytes = write(f->fd, buff, sz);
-            cache_data[2] = read(f->fd, cache, CACHE_SIZE);
-            cache_data[1] = sz;
-            return written_bytes;
-        } 
-
-        cache_data[2] = read(f->fd, cache, CACHE_SIZE);
-        for(int i = 0; i < (int)sz; i++){
-            cache[i] = buff[i];
-            cache_data[0]++;
-        }
-
-        return sz;
-
-    } else if((long long) (cache_data[0] + sz) <= CACHE_SIZE){ // check if I still have enough space to write in the cache
-        
-        // write provided data if space in cache is enough
-        for(size_t i = 0; i < sz; i++){
-            cache[cache_data[0]] = buff[i];
-            cache_data[0]++;
-        }
-
-        if(cache_data[0] > cache_data[2]){
-            cache_data[2] = cache_data[0];
-        }
-
-        return sz;
-
-    } else if (cache_data[2] == CACHE_SIZE){ // if space in cache is not enough
-
-        char buffer[1000];
-        for(int i = 0; i < cache_data[0]; i++){
-            buffer[i] = cache[i];
-        }
-        for (int i = 0; i < (int)sz; i++){
-            buffer[i + cache_data[0]] = buff[i];
-        }
-
-        write(f->fd, buffer, cache_data[0]+sz);
-        cache_data[2] = read(f->fd, cache, CACHE_SIZE);
-        cache_data[1] = (cache_data[1] + cache_data[0]) + sz;
-        cache_data[0] = 0;
-
-        return sz;
-    } else {
-        return -1;
+    if (sz == 0) {
+        return 0;
     }
 
-    return -1;
+    size_t total_written = 0;
+
+    while (total_written < sz) {
+
+        /* If cache empty, position correctly */
+        if (f->cache_data[2] == 0) {
+
+            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+                return -1;
+            }
+
+            f->cache_data[2] =
+                read(f->fd, f->cache, CACHE_SIZE);
+
+            if (f->cache_data[2] < 0) {
+                return -1;
+            }
+
+            f->cache_data[0] = 0;
+        }
+
+        /* If cache full → flush and advance window */
+        if (f->cache_data[0] == CACHE_SIZE) {
+
+            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+                return -1;
+            }
+
+            if (write(f->fd,
+                      f->cache,
+                      f->cache_data[2]) < 0) {
+                return -1;
+            }
+
+            f->cache_data[1] += f->cache_data[2];
+
+            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+                return -1;
+            }
+
+            f->cache_data[2] =
+                read(f->fd, f->cache, CACHE_SIZE);
+
+            if (f->cache_data[2] < 0) {
+                return -1;
+            }
+
+            f->cache_data[0] = 0;
+        }
+
+        /* Compute space left in cache */
+        size_t space =
+            CACHE_SIZE - f->cache_data[0];
+
+        size_t remaining =
+            sz - total_written;
+
+        size_t to_copy =
+            (space < remaining) ?
+            space : remaining;
+
+        /* Copy into cache */
+        for (size_t i = 0; i < to_copy; i++) {
+            f->cache[f->cache_data[0] + i] =
+                buff[total_written + i];
+        }
+
+        f->cache_data[0] += to_copy;
+        f->dirty = 1;
+
+        /* Extend valid bytes if needed */
+        if (f->cache_data[0] > f->cache_data[2]) {
+            f->cache_data[2] = f->cache_data[0];
+        }
+
+        total_written += to_copy;
+    }
+
+    return total_written;
 }
+
+
 
 int fetch(struct io300_file* const f) {
     check_invariants(f);
