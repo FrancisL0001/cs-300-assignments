@@ -372,8 +372,16 @@ int io300_writec(struct io300_file* f, int ch) {
     /* Case 1: Cache empty — load window first */
     if (f->cache_data[2] == 0) {
 
-        if (lseek(f->fd, 0, SEEK_SET) == -1) {
-            return -1;
+        // if (lseek(f->fd, 0, SEEK_SET) == -1) {
+        //     return -1;
+        // }
+
+        if(f->cache_data[1] > 0){ // already did a seek beyond EOF
+            f->cache_data[0]=0;
+            f->cache[f->cache_data[0]] = c;
+            f->cache_data[2]++;
+            f->cache_data[0]++;
+            return c;
         }
 
         f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
@@ -388,19 +396,24 @@ int io300_writec(struct io300_file* f, int ch) {
     /* Case 2: If cache full and head at end → flush + reload */
     if (f->cache_data[0] == CACHE_SIZE) {
 
-        if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
-            return -1;
-        }
+        if (f->dirty){
+            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+                return -1;
+            }
 
-        if (write(f->fd, f->cache, f->cache_data[2]) < 0) {
-            return -1;
+            if (write(f->fd, f->cache, f->cache_data[2]) < 0) {
+                return -1;
+            }
+            f->dirty = 0;
         }
+        
 
-        if (lseek(f->fd,
-                  f->cache_data[1] + f->cache_data[2],
-                  SEEK_SET) == -1) {
-            return -1;
-        }
+
+        // if (lseek(f->fd,
+        //           f->cache_data[1] + f->cache_data[2],
+        //           SEEK_SET) == -1) {
+        //     return -1;
+        // }
 
         f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
         if (f->cache_data[2] < 0) {
@@ -441,10 +454,32 @@ ssize_t io300_read(struct io300_file* const f,
     while (total_read < sz) {
 
         /* If cache empty or exhausted → reload */
-        if (f->cache_data[2] == 0 ||
-            f->cache_data[0] >= f->cache_data[2]) {
+        if (f->cache_data[2] == 0) {
 
-            /* Check that the file is not dirty*/
+            // check if previously sought beyond EOF
+            if(f->cache_data[1] > 0){
+                break; // means we sought beyond EOF and now try to read there
+            }
+
+            // if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+            //     return -1;
+            // }
+
+
+            f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+
+            if (f->cache_data[2] <= 0) {
+                break;  // EOF or error
+            }
+
+            f->cache_data[0] = 0;
+        } else if (f->cache_data[0] >= f->cache_data[2]){
+
+            if(f->cache_data[2] < CACHE_SIZE){ // Case where we already hit the end of the file with our cache. Note that this will be flawed when we increased file size with a write/writec pass it
+                break;
+            }
+
+            /* Check that the cache is not dirty*/
             if (f->dirty) {
                 lseek(f->fd, f->cache_data[1], SEEK_SET);
                 write(f->fd, f->cache, f->cache_data[2]);
@@ -454,27 +489,24 @@ ssize_t io300_read(struct io300_file* const f,
             /* Advance window */
             f->cache_data[1] += f->cache_data[2];
 
-            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
-                return -1;
-            }
+            // if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+            //     return -1;
+            // }
 
 
-            f->cache_data[2] =
-                read(f->fd, f->cache, CACHE_SIZE);
+            f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
 
             if (f->cache_data[2] <= 0) {
-                break;  // EOF
+                break;  // EOF or error
             }
 
             f->cache_data[0] = 0;
         }
 
         /* Compute how many bytes we can read from cache */
-        size_t available =
-            f->cache_data[2] - f->cache_data[0];
+        size_t available = f->cache_data[2] - f->cache_data[0];
 
-        size_t remaining =
-            sz - total_read;
+        size_t remaining = sz - total_read;
 
         size_t to_copy =
             (available < remaining) ?
@@ -482,8 +514,7 @@ ssize_t io300_read(struct io300_file* const f,
 
         /* Copy from cache */
         for (size_t i = 0; i < to_copy; i++) {
-            buff[total_read + i] =
-                f->cache[f->cache_data[0] + i];
+            buff[total_read + i] = f->cache[f->cache_data[0] + i];
         }
 
         f->cache_data[0] += to_copy;
