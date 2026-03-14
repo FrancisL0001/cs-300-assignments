@@ -174,7 +174,7 @@ int io300_seek(struct io300_file* const f, off_t const pos) {
     f->stats.seeks++;
 
     if (pos < 0) {
-        return -1;
+        return  (off_t)-1;
     }
 
     /* Case 1: cache currently empty */
@@ -184,16 +184,16 @@ int io300_seek(struct io300_file* const f, off_t const pos) {
             f->cache_data[1] = 0;
 
             if (lseek(f->fd, 0, SEEK_SET) == -1) {
-                for(int i = 0; i < (int)pos; i++){
-                    f->cache[i] = '\0';
-                    f->cache_data[0]++;
-                }
-                f->cache_data[2] = (int)pos;
-                return pos;
+                return  (off_t)-1;
             }
 
             f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
-            if (f->cache_data[2] <= 0) {
+
+            if (f->cache_data[2] == -1){
+                return  (off_t)-1;
+            }
+
+            if (f->cache_data[2] == 0) {
                 for(int i = 0; i < (int)pos; i++){
                     f->cache[i] = '\0';
                     f->cache_data[0]++;
@@ -203,16 +203,16 @@ int io300_seek(struct io300_file* const f, off_t const pos) {
             }
 
             f->cache_data[0] = pos;
-        } 
-        else {
+        } else {
 
             if (lseek(f->fd, pos, SEEK_SET) == -1) {
-                return -1;
+                return  (off_t)-1;
             }
 
             f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
+
             if (f->cache_data[2] < 0) {
-                return -1;
+                return (off_t)-1;
             }
 
             f->cache_data[1] = pos;
@@ -233,19 +233,19 @@ int io300_seek(struct io300_file* const f, off_t const pos) {
     /* Case 3: outside cache window → load new window */
     else {
 
-        if (lseek(f->fd, pos, SEEK_SET) == -1) {
-            return -1;
-        }
-
         if (f->dirty) {
             lseek(f->fd, f->cache_data[1], SEEK_SET);
             write(f->fd, f->cache, f->cache_data[2]);
             f->dirty = 0;
         }
 
+        if (lseek(f->fd, pos, SEEK_SET) == -1) {
+            return (off_t)-1;
+        }    
+
         f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
         if (f->cache_data[2] < 0) {
-            return -1;
+            return (off_t)-1;
         }
 
         f->cache_data[1] = pos;
@@ -266,9 +266,9 @@ int io300_close(struct io300_file* const f) {
            f->stats.seeks);
 #endif
 
-    if(f->cache_data[2] > 0){
+    if(f->dirty){
         lseek(f->fd, f->cache_data[1], SEEK_SET);
-        write(f->fd, f->cache, 8);
+        write(f->fd, f->cache, f->cache_data[2]);
     }
 
     close(f->fd);
@@ -298,51 +298,27 @@ off_t io300_filesize(struct io300_file* const f) {
     }
 }
 
-// int io300_readc(struct io300_file* const f) {
-//     check_invariants(f);
-
-//     unsigned char c;
-
-//     if (f->cache_data[2] == 0){
-//         f->cache_data[2] = read(f->fd, f->cache, 8);
-//         if (f->cache_data[2] == 0){
-//             return -1;
-//         }
-//     } else if((f->cache_data[0] + 1) <= f->cache_data[2]){
-//         goto OK;
-//     } else if (f->cache_data[2] == CACHE_SIZE){
-//         lseek(f->fd, f->cache_data[1], SEEK_SET);
-//         write(f->fd, f->cache, 8);
-//         f->cache_data[2] = read(f->fd, f->cache, 8);
-//         if(f->cache_data[2] == 0 || f->cache_data[2] == -1){
-//             return -1;
-//         }
-//         f->cache_data[0] = 0;
-//         f->cache_data[1]+=8;
-//     } else {
-//         return -1;
-//     }
-
-// OK:
-//     c = f->cache[f->cache_data[0]];
-//     f->cache_data[0]++;
-//     return c;
-// }
 
 int io300_readc(struct io300_file* const f) {
     check_invariants(f);
+    f->stats.read_calls++;
 
     unsigned char c;
 
     /* Case 1: cache empty → load first window */
     if (f->cache_data[2] == 0) {
 
-        if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
-            return -1;
+        // if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+        //     return -1;
+        // }
+
+        // check if previously sought beyond EOF
+        if(f->cache_data[1] > 0){
+            return -1; // means we sought beyond EOF and now try to read there
         }
 
         f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
-        if (f->cache_data[2] <= 0) {
+        if (f->cache_data[2] <= 0) { // for an error or when the file is just empty
             return -1;
         }
 
@@ -352,13 +328,17 @@ int io300_readc(struct io300_file* const f) {
     /* Case 2: head reached end of valid cache → load next window */
     if (f->cache_data[0] >= f->cache_data[2]) {
 
+        if(f->cache_data[2] < CACHE_SIZE){ // Case where we already hit the end of the file with our cache. Note that this will be flawed when we increased file size with a write/writec pass it
+            return -1;
+        }
+
         if (f->dirty) {
             lseek(f->fd, f->cache_data[1], SEEK_SET);
             write(f->fd, f->cache, f->cache_data[2]);
             f->dirty = 0;
         }
         
-        f->cache_data[1] += f->cache_data[2];
+        f->cache_data[1] += CACHE_SIZE;
 
         if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
             return -1;
@@ -366,7 +346,8 @@ int io300_readc(struct io300_file* const f) {
 
 
         f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
-        if (f->cache_data[2] <= 0) {
+
+        if (f->cache_data[2] <= 0) { // error or EOF
             return -1;
         }
 
@@ -384,6 +365,7 @@ int io300_readc(struct io300_file* const f) {
 
 int io300_writec(struct io300_file* f, int ch) {
     check_invariants(f);
+    f->stats.write_calls++;
 
     unsigned char const c = (unsigned char)ch;
 
@@ -448,6 +430,7 @@ ssize_t io300_read(struct io300_file* const f,
                    char* const buff,
                    size_t const sz) {
     check_invariants(f);
+    f->stats.read_calls++;
 
     if (sz == 0) {
         return 0;
@@ -577,6 +560,7 @@ ssize_t io300_write(struct io300_file* const f,
                     const char* buff,
                     size_t const sz) {
     check_invariants(f);
+    f->stats.write_calls++;
 
     if (sz == 0) {
         return 0;
