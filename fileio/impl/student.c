@@ -189,16 +189,16 @@ int io300_seek(struct io300_file* const f, off_t const pos) {
 
             f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
 
-            if (f->cache_data[2] == -1){
+            if (f->cache_data[2] < 0){
                 return  (off_t)-1;
             }
 
             if (f->cache_data[2] == 0) {
-                for(int i = 0; i < (int)pos; i++){
+                for(int i = 0; i <= (int)pos; i++){
                     f->cache[i] = '\0';
-                    f->cache_data[0]++;
                 }
-                f->cache_data[2] = (int)pos;
+                f->cache_data[0] = (int)pos;
+                f->cache_data[2] = (int)pos + 1;
                 return pos;
             }
 
@@ -604,8 +604,14 @@ ssize_t io300_write(struct io300_file* const f,
         /* If cache empty, position correctly */
         if (f->cache_data[2] == 0) {
 
-            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
-                return -1;
+            // if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+            //     return -1;
+            // }
+
+            if (f->cache_data[1] > 0){ // already sought at or beyond EOF
+                f->cache_data[0] = 0;
+                f->cache_data[2] = 0;
+                goto WRITE;
             }
 
             f->cache_data[2] =
@@ -616,29 +622,25 @@ ssize_t io300_write(struct io300_file* const f,
             }
 
             f->cache_data[0] = 0;
+            f->cache_data[1] = 0;
         }
 
         /* If cache full → flush and advance window */
         if (f->cache_data[0] == CACHE_SIZE) {
 
-            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
-                return -1;
-            }
-
-            if (write(f->fd,
-                      f->cache,
-                      f->cache_data[2]) < 0) {
-                return -1;
+            if (f->dirty){
+                lseek(f->fd, f->cache_data[1], SEEK_SET);
+                write(f->fd, f->cache, f->cache_data[2]);
+                f->dirty = 0;
             }
 
             f->cache_data[1] += f->cache_data[2];
 
-            if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
-                return -1;
-            }
+            // if (lseek(f->fd, f->cache_data[1], SEEK_SET) == -1) {
+            //     return -1;
+            // }
 
-            f->cache_data[2] =
-                read(f->fd, f->cache, CACHE_SIZE);
+            f->cache_data[2] = read(f->fd, f->cache, CACHE_SIZE);
 
             if (f->cache_data[2] < 0) {
                 return -1;
@@ -647,12 +649,12 @@ ssize_t io300_write(struct io300_file* const f,
             f->cache_data[0] = 0;
         }
 
-        /* Compute space left in cache */
-        size_t space =
-            CACHE_SIZE - f->cache_data[0];
+        WRITE:
 
-        size_t remaining =
-            sz - total_written;
+        /* Compute space left in cache */
+        size_t space = CACHE_SIZE - f->cache_data[0];
+
+        size_t remaining = sz - total_written;
 
         size_t to_copy =
             (space < remaining) ?
