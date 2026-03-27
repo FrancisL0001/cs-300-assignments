@@ -176,11 +176,20 @@ void process_setup(pid_t pid, const char* program_name) {
 
     x86_64_pagetable* pt = kalloc_pagetable();
 
-    for (uintptr_t addr = 0; addr < PROC_START_ADDR; addr += PAGESIZE) {
+    for (uintptr_t addr = 0; addr < MEMSIZE_PHYSICAL; addr += PAGESIZE) {
+        vmiter it_ker(kernel_pagetable, addr);
+        if (addr < PROC_START_ADDR){  // || (addr >= PROC_START_ADDR + PROC_SIZE * pid - PROC_SIZE && addr < PROC_START_ADDR + PROC_SIZE * pid)
+            if(vmiter(pt, addr).try_map(addr, it_ker.perm()) < 0){
+                log_printf("%p had permissions %p %p %p\n", (void*)addr, it_ker.perm()&PTE_P ? 1 : 0, it_ker.perm()&PTE_W ? 1 : 0, it_ker.perm()&PTE_U ? 1 : 0);
+                return;
+            }
+        } 
         
     }
 
-    ptable[pid].pagetable = kernel_pagetable;
+    log_printf("kernel_table map complete\n");
+
+    ptable[pid].pagetable = pt;
 
     // obtain reference to program image
     // (The program image models the process executable.)
@@ -199,17 +208,27 @@ void process_setup(pid_t pid, const char* program_name) {
             // Stencil version: assume that the physical address at
             // virtual address `a` is currently free, and claim it by
             // implementing its refcount.
+            if (vmiter(pt, a).try_map(a, PTE_P | PTE_W | PTE_U) < 0){
+                log_printf("error at address %p", (void*)a);
+            }    
             assert(physpages[a / PAGESIZE].refcount == 0);
             physpages[a / PAGESIZE].refcount++;
         }
     }
 
+    log_printf("seg part complete %p\n", pgm.end().va());
+
     // copy instructions and data from program image into process memory
     for (auto seg = pgm.begin(); seg != pgm.end(); seg++) {
 	void* pa = (void*)seg.va();  // Stencil:  assume PA == VA
+        // if (vmiter(pt, seg.va()).try_map(seg.va(), PTE_P | PTE_W | PTE_U) < 0){
+        //     log_printf("error at address %p", (void*)seg.va());
+        // }
         memset(pa, 0, seg.size());
         memcpy(pa, seg.data(), seg.data_size());
     }
+
+    log_printf("instruction copy complete pgm entry %p\n", pgm.begin().va());
 
     // mark entry point
     ptable[pid].regs.reg_rip = pgm.entry();
@@ -217,6 +236,19 @@ void process_setup(pid_t pid, const char* program_name) {
     // allocate and map stack segment
     // Compute process virtual address for stack page
     uintptr_t stack_addr = PROC_START_ADDR + PROC_SIZE * pid - PAGESIZE;
+    if(vmiter(pt, stack_addr).try_map(stack_addr,  PTE_P | PTE_W | PTE_U) < 0){
+        log_printf("error at address %p\n", (void*)stack_addr);
+        return;
+    }
+    log_printf("stack allocated pgm end %p\n", pgm.end().va());
+
+    for (uintptr_t addr = pgm.begin().va(); addr < stack_addr; addr += PAGESIZE){
+        if(vmiter(pt, addr).try_map(addr,  PTE_P | PTE_W | PTE_U) < 0){
+            log_printf("error at address %p", (void*)stack_addr);
+            return;
+        }
+    }
+    log_printf("Allocated addresses between pgm end and stack %p\n", stack_addr);
 
     // Stencil version:  assume physical address at `stack_addr` is free
     // and claim it by incrementing its reccount.
