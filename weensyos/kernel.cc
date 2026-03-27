@@ -63,16 +63,25 @@ void kernel_start(const char* command) {
 
     // (re-)initialize kernel page table
     for (uintptr_t addr = 0; addr < MEMSIZE_PHYSICAL; addr += PAGESIZE) {
-        int perm = PTE_P | PTE_W | PTE_U;
+        int perm;
         if (addr == 0) {
             // nullptr is inaccessible even to the kernel
             perm = 0;
+        } else if ((addr >= PROC_START_ADDR) || addr == CONSOLE_ADDR){
+            perm = PTE_P | PTE_W | PTE_U;
+        } else {
+            perm = PTE_P | PTE_W;
         }
+
+        
         // install identity mapping
-        int r = vmiter(kernel_pagetable, addr).try_map(addr, perm);
-        assert(r == 0); // Assume mapping is successful
-                        // (OK at startup, but won't always be true later!)
+        if(vmiter(kernel_pagetable, addr).try_map(addr, perm) < 0){
+            log_printf("%p had permissions %p %p %p\n", (void*)addr, perm&PTE_P ? 1 : 0, perm&PTE_W ? 1 : 0, perm&PTE_U ? 1 : 0);
+            return;
+        }
+
     }
+
 
     // set up process descriptors
     for (pid_t i = 0; i < PID_MAX; i++) {
@@ -164,6 +173,13 @@ void process_setup(pid_t pid, const char* program_name) {
     init_process(&ptable[pid], 0);
 
     // initialize process page table
+
+    x86_64_pagetable* pt = kalloc_pagetable();
+
+    for (uintptr_t addr = 0; addr < PROC_START_ADDR; addr += PAGESIZE) {
+        
+    }
+
     ptable[pid].pagetable = kernel_pagetable;
 
     // obtain reference to program image
@@ -377,12 +393,20 @@ int syscall_page_alloc(uintptr_t addr) {
     //
     // (This assumes that the physical address at `addr` is not already
     // allocated, which won't work long term!)
-    assert(physpages[addr / PAGESIZE].refcount == 0);
-    physpages[addr / PAGESIZE].refcount++;
+    if (addr%PAGESIZE != 0){
+        return -1;
+    }
 
-    memset((void*) addr, 0, PAGESIZE);
+    if ((physpages[addr / PAGESIZE].refcount == 0) && ((addr >= PROC_START_ADDR && addr < MEMSIZE_VIRTUAL))){
+        physpages[addr / PAGESIZE].refcount++;
 
-    return 0;
+        memset((void*) addr, 0, PAGESIZE);
+
+        return 0;
+    }
+
+    return -1;
+    
 }
 
 // syscall_fork()
