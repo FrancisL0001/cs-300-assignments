@@ -243,7 +243,7 @@ void process_setup(pid_t pid, const char* program_name) {
     // allocate and map stack segment
     // Compute process virtual address for stack page
     uintptr_t stack_addr = PROC_START_ADDR + PROC_SIZE * pid - PAGESIZE;
-    
+
     if(vmiter(pt, stack_addr).try_map((uintptr_t)kalloc(PAGESIZE),  PTE_P | PTE_W | PTE_U) < 0){
         log_printf("error at address %p\n", (void*)stack_addr);
         return;
@@ -433,19 +433,27 @@ int syscall_page_alloc(uintptr_t addr) {
     //
     // (This assumes that the physical address at `addr` is not already
     // allocated, which won't work long term!)
-    if (addr%PAGESIZE != 0){
+    void* pa = kalloc(PAGESIZE);
+
+    if (pa == nullptr || vmiter(current->pagetable, addr).try_map((uintptr_t)pa, PTE_P | PTE_W | PTE_U) < 0){
         return -1;
     }
+    memset((void*) pa, 0, PAGESIZE);
+    return 0;
 
-    if ((physpages[addr / PAGESIZE].refcount == 0) && ((addr >= PROC_START_ADDR && addr < MEMSIZE_VIRTUAL))){
-        physpages[addr / PAGESIZE].refcount++;
+    // if (pa%PAGESIZE != 0){
+    //     return -1;
+    // }
 
-        memset((void*) addr, 0, PAGESIZE);
+    // if (pa != null){
+    //     physpages[addr / PAGESIZE].refcount++;
 
-        return 0;
-    }
+        
 
-    return -1;
+    //     return 0;
+    // }
+
+    // return -1;
     
 }
 
