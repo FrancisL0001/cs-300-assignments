@@ -8,8 +8,8 @@ PHDRS {
 }
 
 SECTIONS {
-    . = 0x1C0000;
-
+    . = 0x100000;
+    
     /* Text segment: instructions and read-only globals */
     .text : {
         *(.text.unlikely .text.*_unlikely .text.unlikely.*)
