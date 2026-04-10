@@ -158,10 +158,20 @@ void* kalloc(size_t sz) {
 //    Free `kptr`, which must have been previously returned by `kalloc`.
 //    If `kptr == nullptr` does nothing.
 void kfree(void* kptr) {
-    (void) kptr; // Suppress unused variable warning
+    // (void) kptr; // Suppress unused variable warning
 
     // TODO:  Implement!
-    panic("kree not implemented!");
+    // panic("kree not implemented!");
+
+    if (kptr == nullptr){
+        return;
+    }
+
+    uintptr_t pageno = (uintptr_t) kptr / PAGESIZE;
+
+    if (pageno < NPAGES && physpages[pageno].refcount > 0) {
+        physpages[pageno].refcount--;
+    }
 }
 
 
@@ -214,7 +224,17 @@ void process_setup(pid_t pid, const char* program_name) {
             } else {
                 perm = PTE_P | PTE_U;
             }
-            if (vmiter(pt, a).try_map((uintptr_t)kalloc(PAGESIZE), perm) < 0){
+
+            void* pa = kalloc(PAGESIZE);
+
+            if (pa == nullptr){
+                log_printf("kalloc failed for address %p\n", (void*)a);
+                free_pagetable(pt);
+                return;
+            }
+            
+            if (vmiter(pt, a).try_map((uintptr_t)pa, perm) < 0){
+                kfree(pa);
                 log_printf("error at address %p", (void*)a);
             }    
             // assert(physpages[a / PAGESIZE].refcount == 0);
@@ -244,8 +264,17 @@ void process_setup(pid_t pid, const char* program_name) {
     // Compute process virtual address for stack page
     uintptr_t stack_addr = MEMSIZE_VIRTUAL - PAGESIZE;
 
-    if(vmiter(pt, stack_addr).try_map((uintptr_t)kalloc(PAGESIZE),  PTE_P | PTE_W | PTE_U) < 0){
+    void* stack_pa = kalloc(PAGESIZE);
+
+    if (stack_pa == nullptr) {
+        log_printf("kalloc failed for stack address %p\n", (void*)stack_addr);
+        free_pagetable(pt);
+        return;
+    }
+
+    if(vmiter(pt, stack_addr).try_map((uintptr_t)stack_pa,  PTE_P | PTE_W | PTE_U) < 0){
         log_printf("error at address %p\n", (void*)stack_addr);
+        kfree(stack_pa);
         return;
     }
     log_printf("stack allocated pgm end %p\n", pgm.end().va());
@@ -440,20 +469,6 @@ int syscall_page_alloc(uintptr_t addr) {
     }
     memset((void*) pa, 0, PAGESIZE);
     return 0;
-
-    // if (pa%PAGESIZE != 0){
-    //     return -1;
-    // }
-
-    // if (pa != null){
-    //     physpages[addr / PAGESIZE].refcount++;
-
-        
-
-    //     return 0;
-    // }
-
-    // return -1;
     
 }
 
@@ -488,6 +503,7 @@ pid_t syscall_fork() {
         if (addr < PROC_START_ADDR){  // || (addr >= PROC_START_ADDR + PROC_SIZE * i - PROC_SIZE && addr < PROC_START_ADDR + PROC_SIZE * i)
             if(vmiter(pt, addr).try_map(addr, it_cur.perm()) < 0){
                 log_printf("%p had permissions %p %p %p\n", (void*)addr, it_cur.perm()&PTE_P ? 1 : 0, it_cur.perm()&PTE_W ? 1 : 0, it_cur.perm()&PTE_U ? 1 : 0);
+                free_pagetable(pt);
                 return -1;
             }
         } else if (it_cur.perm()&PTE_U){
@@ -495,17 +511,24 @@ pid_t syscall_fork() {
 
             if (it_cur.perm()&PTE_W){
                 child_pa  = kalloc(PAGESIZE);
+
                 if (child_pa == nullptr){
+                    free_pagetable(pt);
                     return -1;
                 }
+
                 uintptr_t parent_pa = it_cur.pa();
                 memcpy((void*)child_pa, (void*)parent_pa, PAGESIZE);
+
             } else {
                 child_pa = (void*)it_cur.pa();
+                physpages[(uintptr_t)child_pa/PAGESIZE].refcount++;
             }
 
             if(vmiter(pt, addr).try_map(child_pa, it_cur.perm()) < 0){
                 log_printf("%p had permissions %p %p %p\n", (void*)addr, it_cur.perm()&PTE_P ? 1 : 0, it_cur.perm()&PTE_W ? 1 : 0, it_cur.perm()&PTE_U ? 1 : 0);
+                free_pagetable(pt);
+                kfree(child_pa);
                 return -1;
             }
         }
@@ -530,7 +553,11 @@ pid_t syscall_fork() {
 //    implements the specification for `sys_exit` in `u-lib.hh`.
 void syscall_exit() {
     // TODO:  Implement!
-    panic("Unexpected system call %ld!\n", SYSCALL_EXIT);
+    // panic("Unexpected system call %ld!\n", SYSCALL_EXIT);
+
+    free_pagetable(current->pagetable);
+    current->state = P_FREE;
+
 }
 
 // free_pagetable(x86_64_pagetable *pagetable)
@@ -541,6 +568,17 @@ void syscall_exit() {
 //     prototype at the top of the file as well!)
 void free_pagetable(x86_64_pagetable *pagetable) {
     // TODO:  Implement!  (If you choose to use this helper)
+    for (vmiter it(pagetable, 0); it.va() < MEMSIZE_VIRTUAL; it += PAGESIZE){
+        if (it.user() && (it.pa() != CONSOLE_ADDR)){
+            kfree((void*)(it.pa()));
+        }
+    }
+
+    for (ptiter it(pagetable); it.va() < MEMSIZE_VIRTUAL; it.next()) {
+        kfree(it.kptr());
+    }
+    kfree(pagetable);
+
 }
 
 
