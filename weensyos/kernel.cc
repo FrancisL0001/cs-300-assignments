@@ -491,16 +491,18 @@ pid_t syscall_fork() {
                 return -1;
             }
         } else if (it_cur.perm()&PTE_U){
-            void* child_pa = kalloc(PAGESIZE);
+            void* child_pa;
 
-            if (child_pa == nullptr){
-                return -1;
-            }
-
-            // if (it_cur.perm()&PTE_W){
+            if (it_cur.perm()&PTE_W){
+                child_pa  = kalloc(PAGESIZE);
+                if (child_pa == nullptr){
+                    return -1;
+                }
                 uintptr_t parent_pa = it_cur.pa();
                 memcpy((void*)child_pa, (void*)parent_pa, PAGESIZE);
-            // }
+            } else {
+                child_pa = (void*)it_cur.pa();
+            }
 
             if(vmiter(pt, addr).try_map(child_pa, it_cur.perm()) < 0){
                 log_printf("%p had permissions %p %p %p\n", (void*)addr, it_cur.perm()&PTE_P ? 1 : 0, it_cur.perm()&PTE_W ? 1 : 0, it_cur.perm()&PTE_U ? 1 : 0);
