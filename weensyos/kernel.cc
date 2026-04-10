@@ -264,7 +264,7 @@ void process_setup(pid_t pid, const char* program_name) {
     // assert(physpages[stack_pa / PAGESIZE].refcount == 0);
     // physpages[stack_pa / PAGESIZE].refcount++;
 
-    ptable[pid].regs.reg_rsp = stack_addr+ PAGESIZE;
+    ptable[pid].regs.reg_rsp = stack_addr + PAGESIZE;
 
     // mark process as runnable
     ptable[pid].state = P_RUNNABLE;
@@ -462,7 +462,65 @@ int syscall_page_alloc(uintptr_t addr) {
 //    implements the specification for `sys_fork` in `u-lib.hh`.
 pid_t syscall_fork() {
     // TODO: Implement!
-    panic("Unexpected system call %ld!\n", SYSCALL_FORK);
+    // panic("Unexpected system call %ld!\n", SYSCALL_FORK);
+
+    int i = 1;
+    for (i = 1; i < PID_MAX; i++){
+        if (ptable[i].state == P_FREE){
+            break;
+        }
+    }
+
+    if (i == PID_MAX){
+        return -1;
+    }
+
+    // init_process(&ptable[i], 0);
+
+    x86_64_pagetable* pt = kalloc_pagetable();
+
+    if (pt == nullptr){
+        return -1;
+    }
+
+    for (uintptr_t addr = 0; addr < MEMSIZE_VIRTUAL; addr += PAGESIZE){
+        vmiter it_cur(current->pagetable, addr);
+        if (addr < PROC_START_ADDR){  // || (addr >= PROC_START_ADDR + PROC_SIZE * i - PROC_SIZE && addr < PROC_START_ADDR + PROC_SIZE * i)
+            if(vmiter(pt, addr).try_map(addr, it_cur.perm()) < 0){
+                log_printf("%p had permissions %p %p %p\n", (void*)addr, it_cur.perm()&PTE_P ? 1 : 0, it_cur.perm()&PTE_W ? 1 : 0, it_cur.perm()&PTE_U ? 1 : 0);
+                return -1;
+            }
+        } else if (it_cur.perm()&PTE_U){
+            void* child_pa = kalloc(PAGESIZE);
+
+            if (child_pa == nullptr){
+                return -1;
+            }
+
+            // if (it_cur.perm()&PTE_W){
+                uintptr_t parent_pa = it_cur.pa();
+                memcpy((void*)child_pa, (void*)parent_pa, PAGESIZE);
+            // }
+
+            if(vmiter(pt, addr).try_map(child_pa, it_cur.perm()) < 0){
+                log_printf("%p had permissions %p %p %p\n", (void*)addr, it_cur.perm()&PTE_P ? 1 : 0, it_cur.perm()&PTE_W ? 1 : 0, it_cur.perm()&PTE_U ? 1 : 0);
+                return -1;
+            }
+        }
+
+        
+    }
+
+    // current->regs.reg_rax = i;
+
+    ptable[i].regs = current->regs;
+    ptable[i].regs.reg_rax = 0;
+
+    ptable[i].pagetable = pt;
+
+    ptable[i].state = P_RUNNABLE;
+
+    return i;
 }
 
 // syscall_exit()
