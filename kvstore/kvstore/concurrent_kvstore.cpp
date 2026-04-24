@@ -68,15 +68,8 @@ bool ConcurrentKvStore::MultiGet(const MultiGetRequest* req,
 
 
   for (const auto& key : req->keys) {
-    
     size_t b = store.bucket(key);
-
-    if (auto item = store.getIfExists(b, key); item.has_value()) {
-      buckets.push_back(b); // Acquire lock for the bucket
-    } else {
-      return false;
-    }
-
+    buckets.push_back(b);// Acquire lock for the bucket
   }
 
   std::sort(buckets.begin(), buckets.end());
@@ -90,9 +83,11 @@ bool ConcurrentKvStore::MultiGet(const MultiGetRequest* req,
   for (const auto& key : req->keys) {
     size_t b = store.bucket(key);
 
-    auto item = store.getIfExists(b, key);
-
-    values.push_back(item->value);
+    if (auto item = store.getIfExists(b, key); item.has_value()) {
+      values.push_back(item->value);
+    } else {
+      return false;
+    }
   }
 
   res->values = std::move(values);
