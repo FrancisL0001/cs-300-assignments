@@ -3,13 +3,12 @@
 bool SimpleKvStore::Get(const GetRequest* req, GetResponse* res) {
   // TODO (Part A, Step 1 and Step 2): Implement!
 
-  mutex_.lock();
   if (auto it = kv_store_.find(req->key); it != kv_store_.end()) {
     res->value = it->second;
   } else {
     return false;
   }
-  mutex_.unlock();
+
   return true;
 }
 
@@ -44,6 +43,7 @@ bool SimpleKvStore::Delete(const DeleteRequest* req, DeleteResponse* res) {
     res->value = it->second;  
     kv_store_.erase(it);
   } else {
+    mutex_.unlock();
     return false;
   }
   mutex_.unlock();
