@@ -64,7 +64,7 @@ bool ConcurrentKvStore::MultiGet(const MultiGetRequest* req,
 
   std::vector<std::string> values;
   std::vector<size_t> buckets; // To hold locks for all buckets accessed
-  std::vector<std::shared_lock<std::shared_mutex>> locks;
+  std::vector<std::unique_lock<std::shared_mutex>> locks;
 
 
   for (const auto& key : req->keys) {
@@ -128,40 +128,6 @@ bool ConcurrentKvStore::MultiPut(const MultiPutRequest* req,
     size_t b = store.bucket(req->keys[i]);
     store.insertItem(b, req->keys[i], req->values[i]);
   }
-
-
-
-
-
-
-  // if (req->values.size() != req->keys.size()) {
-  //   return false;
-  // }
-
-  // for (size_t i = 0; i < req->keys.size(); i++) {
-  //   const auto& key = req->keys[i];
-  //   const auto& value = req->values[i];
-  //   bool found = false;
-  //   for (size_t b = 0; b < DbMap::BUCKET_COUNT; b++) {
-  //     if (store.getIfExists(b, key).has_value()) { // To think about this condition
-  //       store.insertItem(b, key, value);
-  //       found = true;
-  //       break;
-  //     }
-  //   }
-  //   if (!found) {
-  //     for (size_t b = 0; b < DbMap::BUCKET_COUNT; b++) {
-  //       if (store.buckets[b].size() < 1000) { // To think about this condition
-  //         store.insertItem(b, key, value);
-  //         found = true;
-  //         break;
-  //       }
-  //     }
-  //     if (!found) {
-  //       return false;
-  //     }
-  //   }
-  // }
   return true;
 }
 
