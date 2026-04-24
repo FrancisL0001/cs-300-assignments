@@ -577,6 +577,7 @@ void free_pagetable(x86_64_pagetable *pagetable) {
     for (ptiter it(pagetable); it.va() < MEMSIZE_VIRTUAL; it.next()) {
         kfree(it.kptr());
     }
+    
     kfree(pagetable);
 
 }
