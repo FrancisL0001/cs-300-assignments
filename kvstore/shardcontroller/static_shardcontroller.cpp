@@ -3,11 +3,20 @@
 bool StaticShardController::Query(const QueryRequest*, QueryResponse* res) {
   // TODO (Part B, Step 1): Implement!
 
+  std::unique_lock lock(config_mtx); 
+  res->config = config;
+
   return true;
 }
 
 bool StaticShardController::Join(const JoinRequest* req, JoinResponse*) {
   // TODO (Part B, Step 1): Implement!
+
+  std::unique_lock lock(config_mtx);
+  if (config.server_to_shards.count(req->server) > 0) {
+    return false;
+  }
+  config.server_to_shards[req->server] = std::vector<Shard>{};
 
   cout_color(BLUE, "Added server ", req->server,
              " to shardcontroller configuration.");
@@ -17,6 +26,27 @@ bool StaticShardController::Join(const JoinRequest* req, JoinResponse*) {
 bool StaticShardController::Leave(const LeaveRequest* req, LeaveResponse*) {
   // TODO (Part B, Step 1): Implement!
 
+  std::unique_lock lock(config_mtx);
+
+  if (config.server_to_shards.count(req->server) == 0) {
+    cerr_color(RED, "Cannot delete nonexistent server ", req->server);
+    return false;
+  }
+
+  auto content = config.server_to_shards[req->server];
+  config.server_to_shards.erase(req->server);
+
+  
+  if (config.server_to_shards.size() > 0) {
+    auto first_server = config.server_to_shards.begin();
+    for (Shard s : content) {
+      config.server_to_shards[first_server->first].emplace_back(s);
+    }
+  }
+
+
+
+
   cout_color(BLUE, "Deleted server ", req->server,
              " on shardcontroller configuration.");
   return true;
@@ -24,6 +54,13 @@ bool StaticShardController::Leave(const LeaveRequest* req, LeaveResponse*) {
 
 bool StaticShardController::Move(const MoveRequest* req, MoveResponse*) {
   // TODO (Part B, Step 1): Implement!
+
+  std::unique_lock lock(config_mtx);
+
+  if (config.server_to_shards.count(req->server) == 0) {
+    cerr_color(RED, "Cannot move shards to nonexistent server ", req->server);
+    return false;
+  }
 
   // TODO: For each shard to be moved, iterate over each server's current
   // shards. For each of the server's shards, if 'moved_shards' overlaps with
@@ -49,18 +86,28 @@ bool StaticShardController::Move(const MoveRequest* req, MoveResponse*) {
         switch (os) {
           case OverlapStatus::NO_OVERLAP: {
             // TODO
+            new_shards.push_back(current_shard);
             continue;
           }
           case OverlapStatus::OVERLAP_START: {
             // TODO
+            auto shards = split_shard(current_shard, moved_shards.upper, true);
+            new_shards.push_back(shards.second);
             continue;
           }
           case OverlapStatus::OVERLAP_END: {
             // TODO
+            auto shards = split_shard(current_shard, moved_shards.lower, false);
+            new_shards.push_back(shards.first);
             continue;
           }
           case OverlapStatus::COMPLETELY_CONTAINS: {
             // TODO
+            auto shards1 = split_shard(current_shard, moved_shards.lower, false);
+            auto shards2 = split_shard(shards1.second, moved_shards.upper, true);
+            new_shards.push_back(shards1.first);
+            new_shards.push_back(shards2.second);
+            
             continue;
           }
           case OverlapStatus::COMPLETELY_CONTAINED:
@@ -73,6 +120,10 @@ bool StaticShardController::Move(const MoveRequest* req, MoveResponse*) {
   }
 
   // TODO: Now, actually move the shard onto the target server!
+
+  for (Shard s : req->shards) {
+    config.server_to_shards[req->server].push_back(s);
+  }
 
   cout_color(DIM, "Moved the following shards to server ", req->server, ":");
   for (auto&& s : req->shards) print_color(std::cout, DIM, s, " ");
