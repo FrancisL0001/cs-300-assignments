@@ -47,38 +47,35 @@ std::optional<std::string> ShardKvClient::Delete(const std::string& key) {
 
 std::optional<std::vector<std::string>> ShardKvClient::MultiGet(
     const std::vector<std::string>& keys) {
-  std::vector<std::string> values;
-  values.reserve(keys.size());
-  // TODO (Part B, Step 3): Implement!
+  std::vector<std::string> values(keys.size()); // pre-size, not just reserve
+
   auto config = this->Query();
   if (!config) return std::nullopt;
 
-  // server_to_keys maps server --> [<vector of keys to send to server>]
-  std::map<std::string, std::vector<std::string>> server_to_keys;
+  // server_to_keys maps server --> vector of (original_index, key) pairs
+  std::map<std::string, std::vector<std::pair<size_t, std::string>>> server_to_keys;
 
-  for (const auto& key : keys) {
-    std::optional<std::string> server = config->get_server(key);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    std::optional<std::string> server = config->get_server(keys[i]);
     if (!server) return std::nullopt;
-    server_to_keys[*server].push_back(key);
+    server_to_keys[*server].emplace_back(i, keys[i]);
   }
 
-  std::array<std::vector<std::string>, 2> random_keys_values;
+  for (const auto& [server, indexed_keys] : server_to_keys) {
+    // Extract just the keys to send
+    std::vector<std::string> keys_for_server;
+    keys_for_server.reserve(indexed_keys.size());
+    for (const auto& [idx, key] : indexed_keys) {
+      keys_for_server.push_back(key);
+    }
 
-
-  for (const auto& [server, keys_for_server] : server_to_keys) {
     auto res = SimpleClient{server}.MultiGet(keys_for_server);
     if (!res) return std::nullopt;
-    for(auto key : keys_for_server) {
-      random_keys_values[0].push_back(key);
-      random_keys_values[1].push_back((*res)[&key - &keys_for_server[0]]);
+
+    // Place results back at their original indices
+    for (size_t j = 0; j < indexed_keys.size(); ++j) {
+      values[indexed_keys[j].first] = (*res)[j];
     }
-  }
-
-
-  for (const auto& key : keys) {
-    auto it = std::find(random_keys_values[0].begin(), random_keys_values[0].end(), key);
-    if (it == random_keys_values[0].end()) return std::nullopt;
-    values.push_back(random_keys_values[1][it - random_keys_values[0].begin()]);
   }
 
   return values;
