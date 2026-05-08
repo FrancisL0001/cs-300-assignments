@@ -144,6 +144,39 @@ bool SimpleClient::GDPRDelete(const std::string& user) {
   //
   // Assume the `user` argument is a user ID such as "user_1".
 
-  cerr_color(RED, "GDPR deletion is unimplemented!");
-  return false;
+  // Here we will implement it to delete the user's profile and posts only. No other related posts will be deleted
+
+  std::shared_ptr<ServerConn> conn = connect_to_server(this->server_addr);
+  if (!conn) {
+    cerr_color(RED, "Failed to connect to KvServer at ", this->server_addr,
+               '.');
+    return false;
+  }
+
+  auto posts = Get(user + "_posts"); // check if the user's posts exist. If they don't exist, we will assume that the user's profile also doesn't exist, so we will return false. If they do exist, we will delete them and then delete the user's profile.
+  if (!posts){
+    return false;
+  } else {
+    for (const auto& post : split(*posts, ',')) {
+      DeleteRequest req{post}; // delete each post
+      if (!conn->send_request(req)) return false;
+      std::optional<Response> res = conn->recv_response();
+      if (!res) return false;
+    }
+  }
+
+
+  DeleteRequest req{user + "_posts"}; // delete the user's posts if they exist
+  if (!conn->send_request(req)) return false;
+
+  std::optional<Response> res = conn->recv_response();
+
+  if (!res) return false;
+
+  DeleteRequest req_2{user}; // delete the user's profile. We will assume that the user's profile always exists, so we will not check for it first. If it fails to delete, we will return false.
+  if (!conn->send_request(req_2)) return false;
+  res = conn->recv_response();
+  if (!res) return false; 
+
+  return true;
 }
