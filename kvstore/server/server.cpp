@@ -6,7 +6,7 @@ int KvServer::start() {
   // Initialize KvStore
   // TODO (Part B, Step 2): Change your underlying KvStore to the
   // ConcurrentKvStore!
-  this->store = std::make_unique<SimpleKvStore>();
+  this->store = std::make_unique<ConcurrentKvStore>();
 
   // Create listener socket, and start client listener
   this->listener_fd = open_listener_socket(address);
@@ -48,6 +48,12 @@ int KvServer::start() {
     // Take a look at the functions provided in this file to see if any of
     // them will help you!
 
+    if (!this->Join()) {
+      cerr_color(RED, "Failed to send Join request to shardcontroller.");
+      close(this->listener_fd);
+      return -1;
+    }
+
     this->shardcontroller_querier =
         std::thread(&KvServer::process_config_loop, this);
     cout_color(BLUE, "Shardcontroller on: ", this->shardcontroller_address);
@@ -82,6 +88,10 @@ void KvServer::stop() {
     // TODO (Part B, Step 2): Send a leave request to the shardcontroller
     // Take a look at the functions provided in this file to see if any of
     // them will help you!
+
+    if (!this->Leave()) {
+      cerr_color(RED, "Failed to send Leave request to shardcontroller.");
+    } 
 
     cout_color(BLUE, "Joining query shardcontroller thread...");
     this->shardcontroller_querier.join();
@@ -147,6 +157,7 @@ bool KvServer::process_config() {
 
   // TODO: Update this->config to reflect the result from querying the
   // shardcontroller
+  this->config = res->config;
 
   // to_transfer maps server --> [<vector of keys to transfer to server>,
   // <vector of values to transfer to server>]
@@ -162,27 +173,95 @@ bool KvServer::process_config() {
   //  add the pair to_transfer under the key of the newly-responsible (i.e.,
   //  destination) server and delete the pair from this server's store.
 
+  // auto keys = this->store->AllKeys();
+  // for (auto key : keys) {
+  //   auto server = this->config.get_server(key);
+
+  //   if (!server) {
+  //     cerr_color(RED, "No server responsible for key ", key,
+  //                " according to shardcontroller configuration.");
+  //     continue;
+  //   }
+
+  //   if (*server != this->address) {
+
+  //     const GetRequest req{key};
+  //     GetResponse res;
+  //     std::string value;
+
+  //     if (!this->store->Get(&req, &res)) {
+  //       value = "";
+  //     } else {
+  //         value = res.value;
+  //     }
+  //     to_transfer[*server][0].push_back(key);
+  //     to_transfer[*server][1].push_back(value);
+  //     const DeleteRequest del_req{key};
+  //     this->store->Delete(&del_req, nullptr);
+  //   }
+  // }
+
+  auto keys = this->store->AllKeys();
+  MultiGetRequest multiget_req{keys};
+  MultiGetResponse multiget_res;
+
+  if (!this->store->MultiGet(&multiget_req, &multiget_res)) {
+    cerr_color(RED, "Failed to MultiGet from KvStore.");
+    return false;
+  }
+
+  if (multiget_res.values.size() != keys.size()) {
+    cerr_color(RED, "MultiGet response size does not match request size.");
+    return false;
+  }
+
+  for (size_t i = 0; i < keys.size(); i++) {
+    auto key = keys[i];
+    auto value = multiget_res.values[i];
+  
+    auto server = this->config.get_server(key);
+  
+    if (!server) {
+      cerr_color(RED, "No server responsible for key ", key,
+                " according to shardcontroller configuration.");
+      const DeleteRequest del_req{key};
+      this->store->Delete(&del_req, nullptr);
+      continue;
+    }
+
+    if (*server != this->address) {
+      DeleteResponse resp;
+      to_transfer[*server][0].push_back(key);
+      to_transfer[*server][1].push_back(value);
+      const DeleteRequest del_req{key};
+      if(!this->store->Delete(&del_req, &resp)) {
+        cerr_color(RED, "Failed to delete key ", key, " from KvStore.");
+      }
+    }
+  }
+
+
   // NOTE: Comment this in to transfer the keys!
   // // for each server responsible for moved keys:
-  // for (auto&& [s, responsible_pairs] : to_transfer) {
-  //     while (true) {
-  //         // connect to server
-  //         std::shared_ptr<ServerConn> conn = connect_to_server(s);
-  //         if (!conn) {
-  //             cerr_color(RED, "Failed to connect to server ", s);
-  //             continue;
-  //         }
-  //         // make MultiPut request
-  //         MultiPutRequest req{responsible_pairs[0], responsible_pairs[1]};
-  //         if (!conn->send_request(req)) continue;
+  for (auto&& [s, responsible_pairs] : to_transfer) {
+      while (true) {
+          // connect to server
+          std::shared_ptr<ServerConn> conn = connect_to_server(s);
+          if (!conn) {
+              cerr_color(RED, "Failed to connect to server ", s);
+              continue;
+          }
+          // make MultiPut request
+          MultiPutRequest req{responsible_pairs[0], responsible_pairs[1]};
+          if (!conn->send_request(req)) continue;
 
-  //         // receive response, and check for success
-  //         std::optional<Response> res = conn->recv_response();
-  //         if (!res) continue;
-  //         if (std::get_if<ErrorResponse>(&*res)) continue;
-  //         break;
-  //     }
-  // }
+          // receive response, and check for success
+          std::optional<Response> res = conn->recv_response();
+          if (!res) continue;
+          if (std::get_if<ErrorResponse>(&*res)) continue;
+          break;
+      }
+  }
 
   return true;
 }
