@@ -153,10 +153,10 @@ bool SimpleClient::GDPRDelete(const std::string& user) {
     return false;
   }
 
-  auto posts = Get(user + "_posts"); // check if the user's posts exist. If they don't exist, we will assume that the user's profile also doesn't exist, so we will return false. If they do exist, we will delete them and then delete the user's profile.
+  auto posts = Get(user + "_posts"); // check if the user's posts exist.
   if (!posts){
     return false;
-  } else {
+  } else { // delete the user's posts if they exist.
     for (const auto& post : split(*posts, ',')) {
       DeleteRequest req{post}; // delete each post
       if (!conn->send_request(req)) return false;
